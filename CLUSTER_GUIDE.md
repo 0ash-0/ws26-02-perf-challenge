@@ -1,0 +1,208 @@
+# HKUST ASC Cluster & Slurm Guide
+
+Traditional Chinese: [CLUSTER_GUIDE.zh.md](CLUSTER_GUIDE.zh.md)
+
+A quick guide to registering your SSH key, logging in to `asc-hpc`, running jobs with Slurm, and uploading your solution.
+
+## 1. Get your cluster account (`ascXX`)
+
+Register a public key for this challenge. Never share a private key or password. Keep your name and student email off GitHub.
+
+### Step 1: Pick or create one Ed25519 public key
+
+You need **one** OpenSSH Ed25519 `.pub` line (it starts with `ssh-ed25519 `).
+
+- You can reuse your local `~/.ssh/id_ed25519.pub` if you still have the matching private key. A separate key makes it easier to retire access after the challenge. Never overwrite an existing key.
+- To create a new key instead, run on your laptop:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_asc_lab
+```
+
+Print the `.pub` line (the file ending in `.pub`, **not** the private key without `.pub`):
+
+```bash
+# macOS / Linux (replace id_asc_lab.pub if reusing an existing key like id_ed25519.pub)
+cat ~/.ssh/id_asc_lab.pub
+
+# Windows (PowerShell)
+Get-Content "$env:USERPROFILE\.ssh\id_asc_lab.pub"
+```
+
+### Step 2: Email the organizer privately
+
+From your **HKUST institutional student email**, send an email to `hkustascteam@gmail.com` with:
+
+1. Your full name
+2. Your GitHub handle
+3. Your **one** chosen `ssh-ed25519 ...` `.pub` line
+
+### Step 3: Complete the GitHub challenge
+
+1. The organizer will email a one-time challenge code back to your HKUST student email.
+2. Using that exact GitHub handle, post a comment on [https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1](https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1) containing **only** the challenge code (no name, email, or extra personal text).
+3. The organizer will email your assigned username, written as `ascXX` below, and connection details.
+
+## 2. Configure SSH (`asc-lab`) and log in
+
+The cluster login host is `slurm.nooobkevin.fyi` on port `2222`.
+
+Direct login command:
+
+```bash
+ssh -p 2222 ascXX@slurm.nooobkevin.fyi
+```
+
+OpenSSH tries standard filenames such as `id_ed25519` and can use keys in your SSH agent. It does not scan for custom filenames. Use `-i` or configure `IdentityFile` below. This alias does not change Git over SSH to `github.com`.
+
+Add an `asc-lab` alias to your laptop's SSH config file:
+
+- **macOS / Linux:** `~/.ssh/config`
+- **Windows:** `%USERPROFILE%\.ssh\config` (in PowerShell: `notepad "$env:USERPROFILE\.ssh\config"`)
+
+```sshconfig
+Host asc-lab
+    HostName slurm.nooobkevin.fyi
+    Port 2222
+    User ascXX
+    IdentityFile ~/.ssh/id_asc_lab
+    IdentitiesOnly yes
+```
+
+Replace `ascXX` with your assigned username and `~/.ssh/id_asc_lab` with your private key path (on Windows, `~/.ssh/id_asc_lab` works in OpenSSH, or use `C:/Users/<YourName>/.ssh/id_asc_lab`). Then connect with:
+
+```bash
+ssh asc-lab
+```
+
+On first connection, check the ED25519 host fingerprint before accepting: `SHA256:e55RGMlf+agiQ8UtfynB1kL9OVhsWQ5oxx33xaMV1OQ`. Stop and ask the organizer if it differs.
+
+## 3. Cluster layout and rules
+
+| Node | Hardware | Role |
+| --- | --- | --- |
+| `slurm-head` | 4 vCPU, no GPU | SSH login, file editing (`nano`), Slurm commands (`sinfo`, `squeue`, `srun`, `sbatch`, `scancel`). **No `git`.** |
+| `slurm-cn01` | 12 vCPU, 24 GB RAM, 2× Tesla V100-PCIE-32GB | Compute node for interactive and batch GPU jobs |
+| `slurm-cn02` | 12 vCPU, 24 GB RAM, 2× Tesla V100-SXM2-32GB | Compute node for interactive and batch GPU jobs |
+
+- **Shared storage:** `/home/ascXX`, `/shared`, and `/scratch` (3.6 TB ZFS mirror) are shared across all three nodes. Edits saved on `slurm-head` appear immediately on `slurm-cn01` and `slurm-cn02`. `/tmp` is local to each node, so keep outputs in `/home/ascXX` or `/scratch`.
+- **GPU power and timing:** Both V100 models have a 150 W power cap. PCIe and SXM2 have different memory bandwidth, so compare timings on the same GPU model (`v100_pcie:1` or `v100_sxm2:1`).
+- **Rules:**
+  1. Never run `eval.py`, benchmarks, or heavy builds on `slurm-head`. Always use `srun` or `sbatch`.
+  2. Maximum Slurm wall time is **48 hours**, but request **15 minutes (`--time=00:15:00`)** for normal runs so jobs start quickly and GPUs stay free for others.
+  3. Type `exit` to close an interactive `srun` shell as soon as you finish testing.
+  4. Do not download large datasets/weights into `/home` or inspect other users' directories.
+
+## 4. Copy the starter files (once) and edit
+
+If you do not already have `~/ws26-02-perf-challenge` in your home directory, copy the shared starter folder **once**:
+
+```bash
+cp -R /shared/ws26-02-perf-challenge "$HOME/"
+cd ~/ws26-02-perf-challenge
+```
+
+Do not run `cp -R` again later, or it can overwrite your edits.
+
+- Work on `solution.py` at the project root (`~/ws26-02-perf-challenge/solution.py`).
+- You can edit directly on `slurm-head` with `nano solution.py`, or edit on your laptop and copy files with `scp` (note: `scp` uses uppercase `-P` for the port, while `ssh` uses lowercase `-p`):
+
+```bash
+# With the asc-lab alias (copy from cluster to laptop, or laptop to cluster)
+scp asc-lab:~/ws26-02-perf-challenge/solution.py .
+scp solution.py asc-lab:~/ws26-02-perf-challenge/
+
+# Without the alias
+scp -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
+```
+
+## 5. Software modules and `modules.txt`
+
+The `module` command loads automatically in SSH login shells and interactive `srun` shells.
+
+| Module | Contents |
+| --- | --- |
+| `python/3.12-sci` | Python 3.12 with `numpy`, `scipy`, `numba` |
+| `pytorch/2.6-cu124` | Python 3.12 with PyTorch 2.6.0 (CUDA 12.4), `numpy`, `scipy` |
+| `gcc/13` | GCC 13.4, G++, OpenMP, OpenBLAS, `make`, `cmake` |
+| `cuda/12.4` | CUDA 12.4 `nvcc`, `cudart`, `cuBLAS` for V100 `sm_70` (auto-loads `gcc/13`) |
+| `uv/0.13.16` | `uv` Python environment manager |
+
+`python/3.12-sci` and `pytorch/2.6-cu124` belong to the same Python module family, so loading one replaces the other.
+
+```bash
+module avail
+module load python/3.12-sci
+module list
+module purge
+```
+
+For batch jobs (`run_slurm.sh`), create a `modules.txt` file at `~/ws26-02-perf-challenge/modules.txt` listing **one module per line**:
+
+- Choose `python/3.12-sci` **or** `pytorch/2.6-cu124`
+- Optionally add `gcc/13` and/or `cuda/12.4`
+
+Example `modules.txt`:
+
+```text
+pytorch/2.6-cu124
+cuda/12.4
+```
+
+## 6. Running jobs with Slurm
+
+Use `--gpus-per-node` or `--gpus-per-task` instead of `--gres`.
+
+```bash
+# Check node status and queued jobs
+sinfo -o "%N %t %c %m %G"
+squeue
+
+# Open a 15-minute interactive shell with 1 GPU
+srun --partition=gpu --gpus-per-node=1 --cpus-per-task=4 --mem=8G --time=00:15:00 --pty bash
+nvidia-smi
+module load python/3.12-sci
+python3 eval.py --suite demo
+exit
+
+# Request a specific V100 model or bind 1 GPU per task
+srun --partition=gpu --gpus-per-node=v100_pcie:1 --cpus-per-task=4 --mem=8G --time=00:15:00 --pty bash
+srun --partition=gpu --gpus-per-node=v100_sxm2:1 --cpus-per-task=4 --mem=8G --time=00:15:00 --pty bash
+srun --partition=gpu --ntasks=1 --gpus-per-task=1 --cpus-per-task=4 --mem=8G --time=00:15:00 --pty bash
+```
+
+To run the evaluator in the background as a batch job:
+
+```bash
+job=$(sbatch --parsable run_slurm.sh)
+squeue -j "$job"
+cat "slurm-$job.out"
+```
+
+`run_slurm.sh` takes **no arguments**. It reads `modules.txt` at the project root and defaults to `python/3.12-sci`.
+
+## 7. Submit on GitHub
+
+Because `slurm-head` has no `git`, copy your files back to your laptop with `scp` and open a Pull Request through the **GitHub web interface**.
+
+Keep working in `~/ws26-02-perf-challenge/solution.py` on the cluster, and create one flat `submissions/<github-handle>/` folder in your PR on GitHub only. Upload **only**:
+
+- `submissions/<github-handle>/README.md`
+- `submissions/<github-handle>/modules.txt` (`python/3.12-sci` or `pytorch/2.6-cu124`, plus optional `gcc/13` and/or `cuda/12.4`, one per line)
+- `submissions/<github-handle>/solution.py`
+- Optional: `submissions/<github-handle>/build.sh` and any helper source files you compile
+
+See [README.md](README.md) for file requirements, deadlines and scoring. A maintainer reviews your PR before running it.
+
+## 8. Troubleshooting
+
+- **`Permission denied (publickey)` when running `ssh`:**
+  - Check that `User` matches your assigned `ascXX` account and `Port` is `2222`.
+  - Make sure `IdentityFile` points to your **private** key (no `.pub` extension) that matches the `.pub` line you emailed, and that `IdentitiesOnly yes` is set.
+  - On macOS/Linux, fix permissions if SSH warns about an unprotected key: `chmod 600 ~/.ssh/<your_key>`.
+  - Run `ssh -v asc-lab` to see which key file SSH actually offered.
+- If SSH asks for an account password, stop and check `User` and `IdentityFile`. A prompt for your local key passphrase is normal.
+- **`scp` says `Bad port` or fails to connect:** Use uppercase `-P 2222` with `scp`, or simply use `scp asc-lab:...`.
+- **`git: command not found` on `slurm-head`:** `git` is not installed on the head node. Use `scp` to transfer files to your laptop and upload via GitHub's web UI.
+- **Job stuck in `PD` (Pending) in `squeue`:** All GPUs may be busy, or you requested too much time/memory. Keep `--time=00:15:00` and `--mem=8G`, and ask classmates to `exit` unused `srun` sessions.
+- **`ModuleNotFoundError` or `nvcc: command not found`:** Load the needed module in your interactive `srun` shell, or list it in `modules.txt` for `sbatch run_slurm.sh`.

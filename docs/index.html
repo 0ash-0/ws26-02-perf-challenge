@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Operation LegacyFlow · HKUST ASC27 Public Leaderboard</title>
+    <meta name="description" content="Public benchmark leaderboard for HKUST ASC27 Operation LegacyFlow: optimize synthetic attention, scatter-add, and a periodic reaction-diffusion stencil on a V100.">
+    <meta name="theme-color" content="#0c110e">
+    <meta property="og:title" content="Operation LegacyFlow · HKUST ASC27">
+    <meta property="og:description" content="Public leaderboard for HKUST ASC27 Operation LegacyFlow. Ranked by lower median across three seeded trials on a V100.">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230c110e'/%3E%3Cpath d='M12 44 24 20h8l12 24h-8l-2-5H22l-2 5Zm13-11h6l-3-7Z' fill='%23c9f45b'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#top" aria-label="Operation LegacyFlow home">
+          <span class="brand-mark" aria-hidden="true">A27</span>
+          <span class="brand-text">
+            <strong>HKUST ASC27</strong>
+            <span>Operation LegacyFlow</span>
+          </span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <a class="repo-link" href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">
+            Challenge repo
+            <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>HKUST ASC27 / WS26-02 / Public ledger</p>
+          <h1 id="hero-title">Operation<br><span class="hero-accent">LegacyFlow</span></h1>
+          <p class="hero-lede">Replace a deliberately slow Python simulation with a correct, fast implementation of synthetic attention, scatter-add, and a nonlinear reaction-diffusion stencil. One V100. Three seeded trials. Lower median wins.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#leaderboard">View leaderboard <span aria-hidden="true">↓</span></a>
+            <a class="text-link" href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">Read the rules <span aria-hidden="true">↗</span></a>
+          </div>
+          <dl class="hero-stats" aria-label="Challenge facts">
+            <div>
+              <dt>Accelerator</dt>
+              <dd>1× V100 PCIe</dd>
+            </div>
+            <div>
+              <dt>Precision</dt>
+              <dd>FP64</dd>
+            </div>
+            <div>
+              <dt>Accuracy gate</dt>
+              <dd><span class="nowrap">rtol 1e-5</span> · <span class="nowrap">atol 1e-6</span></dd>
+            </div>
+            <div>
+              <dt>Scoring</dt>
+              <dd>Lower median · <span class="nowrap">3 trials</span></dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="hero-figure">
+          <div class="figure-topline">
+            <span>Fig. 01 / Periodic compute field</span>
+            <span>Public specification</span>
+          </div>
+          <svg class="field-visual" viewBox="0 0 720 560" role="img" aria-labelledby="field-title field-desc">
+            <title id="field-title">Synthetic particle attention scattering into a periodic compute grid</title>
+            <desc id="field-desc">A technical diagram of particles linked by attention scores, their energies scattered into grid hotspots, and a five-point reaction-diffusion stencil advancing across a periodic field.</desc>
+            <defs>
+              <pattern id="field-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+                <circle cx="1.5" cy="1.5" r="1.5" fill="#8ea098" opacity="0.48"/>
+              </pattern>
+              <radialGradient id="lime-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#c9f45b" stop-opacity="0.55"/>
+                <stop offset="55%" stop-color="#c9f45b" stop-opacity="0.12"/>
+                <stop offset="100%" stop-color="#c9f45b" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="blue-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#5d8cff" stop-opacity="0.5"/>
+                <stop offset="100%" stop-color="#5d8cff" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="orange-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#ef7657" stop-opacity="0.5"/>
+                <stop offset="100%" stop-color="#ef7657" stop-opacity="0"/>
+              </radialGradient>
+              <filter id="soft-glow" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="8"/>
+              </filter>
+              <marker id="arrow-head" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 0 8 4 0 8Z" fill="#c9f45b"/>
+              </marker>
+            </defs>
+
+            <rect width="720" height="560" fill="#0c110e"/>
+            <rect x="28" y="28" width="664" height="504" fill="url(#field-dots)" opacity="0.42"/>
+            <path d="M28 28h664v504H28Z" fill="none" stroke="#718077" stroke-width="1" stroke-dasharray="5 8" opacity="0.65"/>
+
+            <g fill="none" stroke="#5d8cff" stroke-width="1.2" opacity="0.24">
+              <path d="M54 166c82-72 158-82 230-27 55 42 87 42 147-9 63-53 129-51 235 17"/>
+              <path d="M36 216c92-76 171-76 238-11 51 50 91 52 154 1 66-54 133-57 248 11"/>
+              <path d="M35 395c104-63 172-57 238 6 59 56 113 57 176 5 60-49 118-52 235 3"/>
+              <path d="M45 437c91-57 157-53 218 5 58 54 117 56 185 4 62-48 121-49 223-1"/>
+            </g>
+
+            <g class="attention-cluster" transform="translate(132 116)">
+              <circle cx="0" cy="0" r="4" fill="#f4f1e8"/>
+              <circle cx="68" cy="-22" r="3" fill="#c9f45b"/>
+              <circle cx="96" cy="34" r="4" fill="#5d8cff"/>
+              <circle cx="22" cy="62" r="3" fill="#ef7657"/>
+              <g fill="none" stroke="#f4f1e8" stroke-width="1" opacity="0.5">
+                <path d="M0 0 68-22M0 0 96 34M0 0 22 62M68-22 96 34M22 62 96 34"/>
+              </g>
+              <text x="-10" y="-34" fill="#a8b3ac" font-family="ui-monospace, monospace" font-size="10" letter-spacing="1.6">ATTENTION</text>
+            </g>
+
+            <g class="particle-links" fill="none" stroke="#c9f45b" stroke-width="1" stroke-dasharray="3 5" opacity="0.7">
+              <path d="M236 246 386 232" marker-end="url(#arrow-head)"/>
+              <path d="M250 274 392 316" marker-end="url(#arrow-head)"/>
+              <path d="M265 310 420 368" marker-end="url(#arrow-head)"/>
+              <path d="M245 198 411 168" marker-end="url(#arrow-head)"/>
+            </g>
+
+            <g class="particles" fill="#f4f1e8">
+              <circle cx="236" cy="246" r="5"/>
+              <circle cx="250" cy="274" r="4"/>
+              <circle cx="265" cy="310" r="5"/>
+              <circle cx="245" cy="198" r="3"/>
+              <text x="218" y="335" fill="#a8b3ac" font-family="ui-monospace, monospace" font-size="10" letter-spacing="1.6">SCATTER</text>
+            </g>
+
+            <g class="hotspots">
+              <circle cx="386" cy="232" r="54" fill="url(#lime-glow)" filter="url(#soft-glow)"/>
+              <circle cx="392" cy="316" r="46" fill="url(#blue-glow)" filter="url(#soft-glow)"/>
+              <circle cx="420" cy="368" r="44" fill="url(#orange-glow)" filter="url(#soft-glow)"/>
+              <circle cx="411" cy="168" r="48" fill="url(#lime-glow)" filter="url(#soft-glow)"/>
+              <circle cx="386" cy="232" r="5" fill="#c9f45b"/>
+              <circle cx="392" cy="316" r="4" fill="#5d8cff"/>
+              <circle cx="420" cy="368" r="5" fill="#ef7657"/>
+              <circle cx="411" cy="168" r="4" fill="#c9f45b"/>
+            </g>
+
+            <g class="stencil" fill="none" stroke="#f4f1e8" stroke-width="1.1" opacity="0.82">
+              <g transform="translate(520 240)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#c9f45b" stroke="none"/>
+              </g>
+              <g transform="translate(582 240)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#f4f1e8" stroke="none"/>
+              </g>
+              <g transform="translate(644 240)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#f4f1e8" stroke="none"/>
+              </g>
+              <g transform="translate(520 304)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#f4f1e8" stroke="none"/>
+              </g>
+              <g transform="translate(582 304)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#5d8cff" stroke="none"/>
+              </g>
+              <g transform="translate(644 304)">
+                <path d="M0-16V16M-16 0H16"/>
+                <circle cx="0" cy="0" r="5" fill="#f4f1e8" stroke="none"/>
+              </g>
+            </g>
+            <text x="516" y="344" fill="#a8b3ac" font-family="ui-monospace, monospace" font-size="10" letter-spacing="1.6">5-POINT STENCIL</text>
+
+            <g fill="#718077" font-family="ui-monospace, monospace" font-size="9" letter-spacing="1.2">
+              <text x="52" y="514">FP64</text>
+              <text x="146" y="514">rtol 1e-5</text>
+              <text x="238" y="514">atol 1e-6</text>
+              <text x="338" y="514">3 TRIALS</text>
+              <text x="428" y="514">PERIODIC BC</text>
+            </g>
+            <g fill="#c9f45b" font-family="ui-monospace, monospace" font-size="9" letter-spacing="1.2">
+              <text x="52" y="58">PERIODIC BOUNDARY</text>
+              <text x="568" y="58">V100 PCIE</text>
+            </g>
+            <path d="M598 64h60" stroke="#c9f45b" stroke-width="1" opacity="0.8"/>
+            <path d="M52 70h48" stroke="#c9f45b" stroke-width="1" opacity="0.8"/>
+          </svg>
+          <figcaption>
+            <span>Particle energy scatters into the field; the stencil advances it.</span>
+            <span class="figure-index">01 / 04</span>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="bench-strip" aria-label="Public benchmark metadata">
+        <div class="bench-inner">
+          <div class="bench-item"><span>Workload</span><strong>Attention + scatter-add + stencil</strong></div>
+          <div class="bench-item"><span>Precision</span><strong><span class="nowrap">FP64</span> · <span class="nowrap">rtol 1e-5</span> · <span class="nowrap">atol 1e-6</span></strong></div>
+          <div class="bench-item"><span>Hardware</span><strong>V100 PCIe · 150 W · 4 vCPU</strong></div>
+          <div class="bench-item"><span>Ranking</span><strong>Lower median · <span class="nowrap">3 seeded trials</span></strong></div>
+        </div>
+      </section>
+
+      <section class="section section-ledger" id="leaderboard" aria-labelledby="ledger-title">
+        <div class="section-inner">
+          <div class="section-head ledger-head">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>01 / Qualified ledger</p>
+              <h2 id="ledger-title">Leaderboard</h2>
+            </div>
+            <p class="section-intro">Only runs that pass the accuracy gate, held-out correctness checks, and the three-trial benchmark appear here. Entries are sorted by lower median wall time.</p>
+          </div>
+
+          <div class="ledger-toolbar" aria-label="Leaderboard filters">
+            <div class="field field-search">
+              <label for="handle-filter">Find a handle</label>
+              <input id="handle-filter" name="handle-filter" type="search" placeholder="GitHub username" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="stack-filter">Stack</label>
+              <select id="stack-filter" name="stack-filter">
+                <option value="all">All stacks</option>
+              </select>
+            </div>
+            <fieldset class="device-field">
+              <legend>Device</legend>
+              <div class="device-toggle" role="group" aria-label="Filter by device">
+                <button type="button" class="device-button is-active" data-device="all" aria-pressed="true">All</button>
+                <button type="button" class="device-button" data-device="CPU" aria-pressed="false">CPU</button>
+                <button type="button" class="device-button" data-device="GPU" aria-pressed="false">GPU</button>
+              </div>
+            </fieldset>
+            <button type="button" class="reset-button" id="reset-filters" disabled>Reset</button>
+          </div>
+
+          <div class="ledger-meta">
+            <p id="ledger-status" class="ledger-status" aria-live="polite">Loading qualified entries…</p>
+            <p id="updated-status" class="updated-status">Awaiting first qualifying run</p>
+          </div>
+
+          <div class="table-wrap" id="table-wrap" hidden>
+            <table class="leaderboard-table">
+              <caption class="sr-only">Qualified Operation LegacyFlow benchmark entries, sorted by lower median wall time in milliseconds</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Pos.</th>
+                  <th scope="col">Handle</th>
+                  <th scope="col">Stack</th>
+                  <th scope="col">Device</th>
+                  <th scope="col">Median ↓</th>
+                  <th scope="col">PR</th>
+                  <th scope="col">Commit</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboard-body"></tbody>
+            </table>
+          </div>
+
+          <div class="ledger-empty" id="ledger-empty" hidden>
+            <div class="empty-copy">
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Status / Seed</p>
+              <h3>No qualified runs yet.</h3>
+              <p>The ledger is ready. Official results appear after submissions open on Dec 20, 2026 (HKT).</p>
+              <a class="text-link" href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">Check submission instructions <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="empty-signal" aria-hidden="true">
+              <div class="signal-grid">
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span class="signal-hot"></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <span class="signal-label">Listening for signal</span>
+            </div>
+          </div>
+
+          <div class="ledger-empty ledger-nomatch" id="ledger-nomatch" hidden>
+            <div class="empty-copy">
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Filter result</p>
+              <h3>No entries match those filters.</h3>
+              <p>Try another handle, stack, or device. Ranks stay assigned across the full qualified ledger.</p>
+              <button type="button" class="text-button" id="clear-nomatch">Clear all filters</button>
+            </div>
+          </div>
+
+          <div class="ledger-error" id="ledger-error" hidden role="alert">
+            <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Data error</p>
+            <h3>The ledger could not be loaded.</h3>
+            <p id="error-detail">Check that <code>leaderboard.json</code> is present and valid.</p>
+          </div>
+
+          <p class="ledger-note" id="ledger-note">Ranks are global. Filtering narrows the view without re-ranking entries.</p>
+        </div>
+      </section>
+
+      <section class="section section-reference" id="references" aria-labelledby="reference-title">
+        <div class="section-inner">
+          <div class="section-head reference-head">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>02 / Calibration, not competition</p>
+              <h2 id="reference-title">Reference baselines</h2>
+            </div>
+            <p class="section-intro">Fixed baseline measurements on the same V100 PCIe 150 W / 4 vCPU environment. These are calibration points, not competitors, and do not appear in the ranked ledger.</p>
+          </div>
+
+          <div class="reference-grid">
+            <article class="reference-card reference-card-cpu">
+              <div class="reference-card-top">
+                <span class="reference-tag">REF / CPU</span>
+                <span class="reference-baseline">DeepSeek Flash baseline</span>
+              </div>
+              <h3>NumPy</h3>
+              <p class="reference-value"><span>2,369.00</span> ms</p>
+              <p class="reference-caption">NumPy baseline on the benchmark workload.</p>
+            </article>
+            <article class="reference-card reference-card-gpu">
+              <div class="reference-card-top">
+                <span class="reference-tag">REF / GPU</span>
+                <span class="reference-baseline">DeepSeek Flash baseline</span>
+              </div>
+              <h3>PyTorch CUDA</h3>
+              <p class="reference-value"><span>38.20</span> ms</p>
+              <p class="reference-caption">PyTorch CUDA baseline on the same workload.</p>
+            </article>
+          </div>
+
+          <div class="reference-scale" aria-hidden="true">
+            <div class="scale-header">
+              <span>Wall time / ms</span>
+              <span>Log scale</span>
+            </div>
+            <div class="scale-track">
+              <span class="scale-tick" style="--at: 0%">10</span>
+              <span class="scale-tick" style="--at: 33.33%">100</span>
+              <span class="scale-tick" style="--at: 66.66%">1,000</span>
+              <span class="scale-tick" style="--at: 100%">10,000</span>
+              <span class="scale-mark scale-mark-gpu" style="--at: 19.4%"><span>38.20</span></span>
+              <span class="scale-mark scale-mark-cpu" style="--at: 79.2%"><span>2,369.00</span></span>
+            </div>
+          </div>
+
+          <p class="reference-note">We ran both versions on 17 December 2026. The pure Python starter only ran the demo, so its time is not comparable.</p>
+        </div>
+      </section>
+
+      <section class="section section-brief" id="challenge" aria-labelledby="challenge-title">
+        <div class="section-inner">
+          <div class="section-head brief-head">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>03 / The workload</p>
+              <h2 id="challenge-title">Workload and<br>constraints.</h2>
+            </div>
+            <p class="section-intro">The workload is synthetic. The bottlenecks are numerical stability, duplicate updates, memory bandwidth, and a periodic stencil.</p>
+          </div>
+
+          <div class="brief-grid">
+            <ol class="phase-list">
+              <li class="phase-card">
+                <span class="phase-number">01</span>
+                <div>
+                  <h3>Pairwise metric attention</h3>
+                  <p>Build metric scores, apply a stable row-wise softmax, and return per-particle injection energy.</p>
+                </div>
+                <span class="phase-meta">BLAS / cuBLAS</span>
+              </li>
+              <li class="phase-card">
+                <span class="phase-number">02</span>
+                <div>
+                  <h3>Particle-to-grid scatter-add</h3>
+                  <p>Duplicate coordinates must accumulate correctly. Naive parallel writes create races and wrong answers.</p>
+                </div>
+                <span class="phase-meta">Atomic / private</span>
+              </li>
+              <li class="phase-card">
+                <span class="phase-number">03</span>
+                <div>
+                  <h3>Periodic reaction-diffusion</h3>
+                  <p>Advance a nonlinear five-point stencil over repeated timesteps with periodic boundaries.</p>
+                </div>
+                <span class="phase-meta">Memory-bound</span>
+              </li>
+            </ol>
+
+            <aside class="rules-panel" aria-labelledby="rules-title">
+              <p class="eyebrow eyebrow-light"><span class="eyebrow-rule" aria-hidden="true"></span>Rules</p>
+              <h3 id="rules-title">Correctness comes first.</h3>
+              <ul class="rules-list">
+                <li>
+                  <span aria-hidden="true">01</span>
+                  <div class="rule-copy"><strong>AI coding tools are allowed.</strong> You remain responsible for accuracy and edge cases.</div>
+                </li>
+                <li>
+                  <span aria-hidden="true">02</span>
+                  <div class="rule-copy"><strong>Use existing libraries.</strong> Include the modules and any build steps your code needs.</div>
+                </li>
+                <li>
+                  <span aria-hidden="true">03</span>
+                  <div class="rule-copy"><strong>Pass before you rank.</strong> We check both outputs on every timed run.</div>
+                </li>
+                <li>
+                  <span aria-hidden="true">04</span>
+                  <div class="rule-copy"><strong>Submit an individual PR.</strong> A ranked time is not required for team matching.</div>
+                </li>
+              </ul>
+              <a class="button button-lime" href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">Open the challenge repo <span aria-hidden="true">↗</span></a>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-timeline" id="schedule" aria-labelledby="schedule-title">
+        <div class="section-inner">
+          <div class="section-head timeline-head">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>04 / Hong Kong Time</p>
+              <h2 id="schedule-title">Dates and cutoff.</h2>
+            </div>
+            <p class="section-intro">All dates and cutoffs use Hong Kong Time (UTC+8).</p>
+          </div>
+
+          <ol class="timeline" aria-label="Challenge schedule in Hong Kong Time">
+            <li class="timeline-item">
+              <span class="timeline-date">Dec 20 to 26, 2026</span>
+              <h3>Open submissions</h3>
+              <p>Run the public tests and open your pull request.</p>
+              <span class="timeline-tag">Public benchmark</span>
+            </li>
+            <li class="timeline-item timeline-cutoff">
+              <span class="timeline-date">Before Dec 27, 00:00 HKT</span>
+              <h3>Submission cutoff</h3>
+              <p>Preliminary leaderboard submissions close.</p>
+              <span class="timeline-tag">Cutoff</span>
+            </li>
+            <li class="timeline-item">
+              <span class="timeline-date">Dec 27 to 28, 2026</span>
+              <h3>Counterexamples</h3>
+              <p>Valid counterexamples can challenge published solutions.</p>
+              <span class="timeline-tag">Counterexample window</span>
+            </li>
+            <li class="timeline-item">
+              <span class="timeline-date">Dec 29, 2026 to Jan 3, 2027</span>
+              <h3>Team matching</h3>
+              <p>Unallocated participants form teams for ASC27.</p>
+              <span class="timeline-tag">Handoff</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="closing" aria-labelledby="closing-title">
+        <div class="closing-inner">
+          <p class="eyebrow eyebrow-light"><span class="eyebrow-rule" aria-hidden="true"></span>HKUST ASC27 / Operation LegacyFlow</p>
+          <h2 id="closing-title">Submit a qualified solution.</h2>
+          <p>Read the contract, pass the accuracy gate, and submit your best median.</p>
+          <a class="button button-lime" href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">Go to the repository <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p><strong>Operation LegacyFlow</strong> · HKUST ASC27 public leaderboard</p>
+        <p>Static GitHub Pages ledger · <a href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">Challenge repo ↗</a></p>
+      </div>
+    </footer>
+
+    <noscript>
+      <div class="noscript-note">The leaderboard needs JavaScript to load and filter <code>leaderboard.json</code>. The challenge repository remains available without it.</div>
+    </noscript>
+  </body>
+</html>

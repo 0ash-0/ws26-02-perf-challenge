@@ -1,0 +1,113 @@
+# Operation LegacyFlow
+
+[Leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/) · [Get cluster access](CLUSTER_GUIDE.md) · [繁體中文](README.zh.md)
+
+Speed up the particle simulation in `legacy_sim.py`. Replace `solve` in `solution.py`, check both outputs, then [open a pull request](#submit-a-pull-request) **before 00:00 HKT on Sunday, 27 December 2026**. We encourage AI tools and existing libraries. You must be able to explain your changes.
+
+This is an individual take-home for HKUST ASC27 training. Everyone seeking a place on a team must submit, including students who already have teammates. You do not need a winning time to join.
+
+## Background
+
+Imagine a sheet with a heat source at each particle. First, each particle compares its features with every other particle to decide how much energy to deposit. Next, those deposits add up on the sheet. Finally, each cell exchanges energy with its four neighbours and reacts to its own value. The edges wrap around. This is a synthetic workload, not a physical heat model.
+
+For a real particle-to-mesh application, see [Particle Mesh Ewald in GROMACS](https://manual.gromacs.org/current/reference-manual/functions/long-range-electrostatics.html). PME uses FFTs for long-range electrostatics. No FFT is required here.
+
+## Entrypoint and `float64` specification
+
+Keep the `solve` signature and return types in `solution.py`:
+
+```python
+def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
+    ...
+    return final_grid, energy
+```
+
+- **Inputs:** `P` `(N, D)` `float64`, `M` `(D, D)` `float64`, `grid` `(H, W)` `float64`, `coords` `(N, 2)` `int64` (`0 <= r < H`, `0 <= c < W`), `steps` (`int >= 0`), and `dt` (`float`).
+- **Outputs:** NumPy `float64` arrays `final_grid` `(H, W)` and `energy` `(N,)`.
+- **Exact `float64` behavior** (defined by `legacy_sim.py`):
+  1. **Pairwise metric attention & particle energy:**
+     - `S[i, j] = (1 / sqrt(D)) * sum_{a, b} P[i, a] * M[a, b] * P[j, b]`
+     - `A[i, :] = softmax(S[i, :])` (row-wise)
+     - `U[i, d] = sum_j A[i, j] * P[j, d]`
+     - `energy[i] = sum_d U[i, d]^2`
+  2. **Particle-to-grid accumulation:** Add `energy[i]` to `grid[coords[i, 0], coords[i, 1]]` for every particle `i` (duplicate coordinates must accumulate).
+  3. **Periodic 5-point reaction-diffusion (`steps` iterations):** For each cell `center = cur_grid[r, c]` and its periodic 4 neighbors `(r-1)%H, (r+1)%H, (c-1)%W, (c+1)%W`:
+     - `lap = up + down + left + right - 4.0 * center`
+     - `next_grid[r, c] = center + dt * (0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center))`
+- Both arrays must be finite. Every element must satisfy `abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)`. For a reference of zero, the allowed error is `1e-6`. The error columns are diagnostics, not two separate pass conditions.
+
+## Your first Slurm job
+
+Follow the [cluster guide](CLUSTER_GUIDE.md) to get an account and set up `ssh asc-lab`. You land on `slurm-head`, the login node. Edit files there. Slurm queues requests for shared hardware. `srun` opens a shell on a compute node, `slurm-cn01` or `slurm-cn02`. Only build and benchmark there. Both see the same home directory.
+
+1. Copy the shared starter once (if you do not already have `~/ws26-02-perf-challenge`):
+
+```bash
+cp -R /shared/ws26-02-perf-challenge "$HOME/"
+cd ~/ws26-02-perf-challenge
+```
+
+2. Open an interactive GPU shell, load a module, and run the baseline demo:
+
+```bash
+srun --partition=gpu --gpus-per-node=1 --cpus-per-task=4 --mem=8G --time=00:15:00 --pty bash
+module load python/3.12-sci
+python3 eval.py --suite demo
+exit
+```
+
+3. Check for two `PASS` lines. Edit `solution.py` with `nano solution.py`. The full suite is too slow for the unchanged starter. Once you have a faster version, use `sbatch` on the login node to run all four public tests and five timing trials in the background:
+
+```bash
+job=$(sbatch --parsable run_slurm.sh)
+squeue -j "$job"
+cat "slurm-$job.out"
+```
+
+`PD` means waiting, `R` means running. Check the output file again after the job leaves the queue. Cancel with `scancel "$job"`. For an interactive run, repeat step 2 with `python3 eval.py --suite public --trials 5` instead of the demo.
+
+`module avail` lists software. `module load` selects a stack for your current shell. `run_slurm.sh` reads `modules.txt` separately. Choose `python/3.12-sci` (default) or `pytorch/2.6-cu124`. Add `gcc/13` or `cuda/12.4` if needed, one module per line. Request one GPU with `--gpus-per-node=1`, or one per task with `--ntasks=1 --gpus-per-task=1`.
+
+## Rules and evaluation
+
+- Use libraries such as NumPy, SciPy, Numba, PyTorch or BLAS, or write C, C++, OpenMP or CUDA for V100 `sm_70`. Check that your code runs with the listed modules and no downloads.
+- **Optional build hook:** If your solution compiles native code, place the build commands in `build.sh`; `eval.py` runs `build.sh` before importing `solution.py`.
+- **Integrity:** Do not modify `legacy_sim.py`, `spec.py`, or `eval.py`, hardcode input shapes, cache outputs across calls, or access private grading paths.
+- We run reviewed submissions on one Tesla V100 PCIe 32 GB, 4 vCPUs and 8 GB of RAM for up to 15 minutes. Only correct runs rank. Lower median wall time wins across three fresh trials after a separate warmup. We time `solve` including transfers and synchronization. Build and import time do not count. We check every timed output.
+
+## Counterexample check (`--verify-hack`)
+
+On a compute node, try a legal input against your own code first. This example places all particles in one cell. Change `make_hack_example.py` to test your own idea within `HACK_BOUNDS` in `spec.py`. Those bounds apply only to counterexamples.
+
+```bash
+python3 make_hack_example.py
+python3 eval.py --verify-hack example_hack.npz --solution solution.py
+```
+
+Exit codes: `0` means the counterexample broke the target, `1` means the target passed (`[HACK DEFENDED] Target PASSED`), and `2` means the `.npz` input violates `HACK_BOUNDS`.
+
+## Submit a pull request
+
+Because `slurm-head` has no `git`, copy your files to your laptop with `scp` (see [CLUSTER_GUIDE.md](CLUSTER_GUIDE.md)) and submit a Pull Request with **one flat folder** `submissions/<github-handle>/` containing:
+
+- `submissions/<github-handle>/README.md` (brief summary of your approach and public results)
+- `submissions/<github-handle>/modules.txt` (one module per line: `python/3.12-sci` or `pytorch/2.6-cu124`, plus optional `gcc/13` and/or `cuda/12.4`)
+- `submissions/<github-handle>/solution.py`
+- Optional: `submissions/<github-handle>/build.sh` and helper source files
+
+Match the case of your GitHub handle. Use UTF-8 text files up to 1 MiB each, at most 64 files. Fork the repository, upload the folder to your fork, then open a PR against `hkust-asc:main`. Keep your name, HKUST email and cluster username out of the PR. The submission checker checks file layout, modules and Python syntax. It does not run your code. A maintainer reviews the PR before grading.
+
+## Schedule and team matching
+
+All times are Hong Kong time. December dates are in 2026 and January dates are in 2027.
+
+| When | What to do |
+| --- | --- |
+| By Dec 19 | Get access and run the demo. |
+| Dec 20 to 26 | Open your initial PR before Dec 27 at 00:00. Review can happen later. |
+| Dec 27 to 28 | Email a valid `.npz`, target PR and explanation to `hkustascteam@gmail.com`. Authors can patch confirmed failures before Dec 29 at 00:00. We credit finders separately, without changing their times. |
+| Dec 29 to Jan 3 | Tell the organizers privately if you need teammates. |
+| Jan 8 | Confirm team members and advisor with the organizers. |
+| Jan 10 | [ASC27 registration deadline](https://www.asc-events.net/StudentChallenge/ASC27/Register.php). |
+
+Every genuine submission qualifies for matching, even without a ranked time. Existing teams can stay together. In each round, students looking for teammates can invite one person each, in leaderboard order. An invitation needs both students' consent. The organizers help anyone still unmatched form teams of five undergraduates with a faculty advisor.
