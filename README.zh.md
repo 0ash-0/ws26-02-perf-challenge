@@ -18,7 +18,7 @@
 
 ## 函式介面與 `float64` 數學規格
 
-請維持 `solution.py` 中 `solve` 的簽章與回傳型別不變：
+請維持 [solution.py](solution.py) 中 `solve` 的簽章與回傳型別不變。
 
 ```python
 def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
@@ -26,19 +26,79 @@ def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
     return final_grid, energy
 ```
 
-- **輸入：** `P` `(N, D)` `float64`、`M` `(D, D)` `float64`、`grid` `(H, W)` `float64`、`coords` `(N, 2)` `int64`（`0 <= r < H`、`0 <= c < W`）、`steps`（`int >= 0`）與 `dt`（`float`）。
-- **輸出：** NumPy `float64` 陣列 `final_grid` `(H, W)` 與 `energy` `(N,)`。
-- **精確 `float64` 計算規格**（以 `legacy_sim.py` 為準）：
-  1. **成對度量注意力與粒子能量：**
-     - `S[i, j] = (1 / sqrt(D)) * sum_{a, b} P[i, a] * M[a, b] * P[j, b]`
-     - `A[i, :] = softmax(S[i, :])`（固定 `i`，沿 `j` 計算）
-     - `U[i, d] = sum_j A[i, j] * P[j, d]`
-     - `energy[i] = sum_d U[i, d]^2`
-  2. **粒子能量累加至網格：** 對每個粒子 `i`，將 `energy[i]` 加到 `grid[coords[i, 0], coords[i, 1]]`（重複座標必須累加）。
-  3. **週期性邊界 2D 五點反應擴散（共 `steps` 步）：** 對每個網格點 `center = cur_grid[r, c]` 及其週期性上下左右四個鄰居 `(r-1)%H, (r+1)%H, (c-1)%W, (c+1)%W`：
-     - `lap = up + down + left + right - 4.0 * center`
-     - `next_grid[r, c] = center + dt * (0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center))`
-- 兩個輸出均不得含有 `NaN` 或 `Inf`。每個元素都須滿足 `abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)`。參考值為零時允許誤差是 `1e-6`。最大相對和絕對誤差只供診斷，並非兩條獨立門檻。
+### 輸入與輸出
+
+共有 N 顆粒子，每顆有 D 個特徵，以及一組在 H 行、W 列網格上的座標。兩個輸出都要回傳 NumPy 陣列。
+
+```text
+輸入         形狀      型別      用途
+P            (N, D)    float64   粒子特徵
+M            (D, D)    float64   交互作用矩陣
+grid         (H, W)    float64   初始場
+coords       (N, 2)    int64     每顆粒子的座標（行、列）
+steps        scalar    int       更新次數，steps >= 0
+dt           scalar    float     每次更新的時間間隔
+
+輸出         形狀      型別      用途
+final_grid   (H, W)    float64   完成所有更新後的場
+energy       (N,)      float64   每顆粒子注入的能量
+```
+
+以下虛擬碼說明 [legacy_sim.py](legacy_sim.py) 的 FP64 參考計算。
+
+### 1. 計算粒子能量
+
+每顆粒子都會跟所有粒子比較特徵，包括自己。對分數矩陣的每一行分別計算 softmax。
+
+```text
+S[i, j]   = sum_{a,b}(P[i, a] * M[a, b] * P[j, b]) / sqrt(D)
+A[i, :]   = softmax(S[i, :])
+U[i, d]   = sum_j(A[i, j] * P[j, d])
+energy[i] = sum_d(U[i, d]^2)
+```
+
+### 2. 將能量累加到網格
+
+座標範圍為 `0 <= r < H`、`0 <= c < W`。多顆粒子落在同一格時，必須累加**每一顆**的能量。
+
+```text
+current = copy(grid)
+for each particle i:
+    r, c = coords[i]
+    current[r, c] += energy[i]
+```
+
+### 3. 以週期性五點差分更新網格
+
+共更新 `steps` 輪。每輪都從上一輪的網格讀取所有數值，超出邊界時繞到對邊。若更新次數為零，直接回傳第 2 步的網格。
+
+```text
+repeat steps times:
+    next_grid = new array of shape (H, W)
+    for each cell (r, c):
+        center = current[r, c]
+        up     = current[(r - 1) % H, c]
+        down   = current[(r + 1) % H, c]
+        left   = current[r, (c - 1) % W]
+        right  = current[r, (c + 1) % W]
+
+        lap = up + down + left + right - 4.0 * center
+        rhs = 0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center)
+        next_grid[r, c] = center + dt * rhs
+
+    current = next_grid
+final_grid = current
+```
+
+### 誤差檢查
+
+兩個輸出的每個元素都必須是有限值，並符合以下條件。
+
+```text
+abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)
+```
+
+參考值為零時，允許誤差是 `1e-6`。評測報告中的最大絕對誤差和最大相對誤差只供診斷。
 
 ## 集群快速開始
 

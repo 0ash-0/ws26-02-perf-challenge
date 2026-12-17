@@ -20,7 +20,7 @@ For a real particle-to-mesh application, see [Particle Mesh Ewald in GROMACS](ht
 
 ## Entrypoint and `float64` specification
 
-Keep the `solve` signature and return types in `solution.py`:
+Keep the `solve` signature and return types in [solution.py](solution.py).
 
 ```python
 def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
@@ -28,19 +28,79 @@ def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
     return final_grid, energy
 ```
 
-- **Inputs:** `P` `(N, D)` `float64`, `M` `(D, D)` `float64`, `grid` `(H, W)` `float64`, `coords` `(N, 2)` `int64` (`0 <= r < H`, `0 <= c < W`), `steps` (`int >= 0`), and `dt` (`float`).
-- **Outputs:** NumPy `float64` arrays `final_grid` `(H, W)` and `energy` `(N,)`.
-- **Exact `float64` behavior** (defined by `legacy_sim.py`):
-  1. **Pairwise metric attention & particle energy:**
-     - `S[i, j] = (1 / sqrt(D)) * sum_{a, b} P[i, a] * M[a, b] * P[j, b]`
-     - `A[i, :] = softmax(S[i, :])` (row-wise)
-     - `U[i, d] = sum_j A[i, j] * P[j, d]`
-     - `energy[i] = sum_d U[i, d]^2`
-  2. **Particle-to-grid accumulation:** Add `energy[i]` to `grid[coords[i, 0], coords[i, 1]]` for every particle `i` (duplicate coordinates must accumulate).
-  3. **Periodic 5-point reaction-diffusion (`steps` iterations):** For each cell `center = cur_grid[r, c]` and its periodic 4 neighbors `(r-1)%H, (r+1)%H, (c-1)%W, (c+1)%W`:
-     - `lap = up + down + left + right - 4.0 * center`
-     - `next_grid[r, c] = center + dt * (0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center))`
-- Both arrays must be finite. Every element must satisfy `abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)`. For a reference of zero, the allowed error is `1e-6`. The error columns are diagnostics, not two separate pass conditions.
+### Inputs and outputs
+
+Each of the N particles has D features and a position on a grid with H rows and W columns. Return both outputs as NumPy arrays.
+
+```text
+Input        Shape     Type      Meaning
+P            (N, D)    float64   Particle features
+M            (D, D)    float64   Interaction matrix
+grid         (H, W)    float64   Initial field
+coords       (N, 2)    int64     (row, column) for each particle
+steps        scalar    int       Number of updates, steps >= 0
+dt           scalar    float     Time per update
+
+Output       Shape     Type      Meaning
+final_grid   (H, W)    float64   Field after all updates
+energy       (N,)      float64   Energy deposited by each particle
+```
+
+The following pseudocode describes the FP64 reference in [legacy_sim.py](legacy_sim.py).
+
+### 1. Compute particle energy
+
+Each particle compares its features with every particle, including itself. Apply softmax across each row of scores.
+
+```text
+S[i, j]   = sum_{a,b}(P[i, a] * M[a, b] * P[j, b]) / sqrt(D)
+A[i, :]   = softmax(S[i, :])
+U[i, d]   = sum_j(A[i, j] * P[j, d])
+energy[i] = sum_d(U[i, d]^2)
+```
+
+### 2. Add energy to the grid
+
+Coordinates satisfy `0 <= r < H` and `0 <= c < W`. When particles share a cell, add **every** contribution.
+
+```text
+current = copy(grid)
+for each particle i:
+    r, c = coords[i]
+    current[r, c] += energy[i]
+```
+
+### 3. Apply the periodic five-point stencil
+
+Repeat the update for `steps` rounds. Read all cells from the previous round and wrap around each edge. With zero steps, return the grid from stage 2.
+
+```text
+repeat steps times:
+    next_grid = new array of shape (H, W)
+    for each cell (r, c):
+        center = current[r, c]
+        up     = current[(r - 1) % H, c]
+        down   = current[(r + 1) % H, c]
+        left   = current[r, (c - 1) % W]
+        right  = current[r, (c + 1) % W]
+
+        lap = up + down + left + right - 4.0 * center
+        rhs = 0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center)
+        next_grid[r, c] = center + dt * rhs
+
+    current = next_grid
+final_grid = current
+```
+
+### Accuracy check
+
+Every element in both outputs must be finite and satisfy this single tolerance test.
+
+```text
+abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)
+```
+
+When the reference is zero, the allowed error is `1e-6`. The reported maximum absolute and relative errors are diagnostics.
 
 ## Your first Slurm job
 
