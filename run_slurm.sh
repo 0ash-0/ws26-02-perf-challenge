@@ -25,11 +25,14 @@ else
   module load python/3.12-sci
 fi
 module list
-export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+threads="${SLURM_CPUS_PER_TASK:-4}"
+export OMP_NUM_THREADS="$threads" OPENBLAS_NUM_THREADS="$threads" MKL_NUM_THREADS="$threads"
 
-echo "=== Host & GPU Info ==="
-hostname
-lscpu | grep -E "Model name|CPU\(s\):" | head -n 3 || true
+echo "=== Host, Slurm Allocation & GPU Info ==="
+echo "Host: $(hostname) | CPU: $(lscpu | awk -F: '/Model name/{gsub(/^[ \t]+/, "", $2); print $2; exit}')"
+echo "Slurm alloc: CPUs=${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-?}} | Mem=${SLURM_MEM_PER_NODE:-?} MiB | GPUs=${SLURM_GPUS_ON_NODE:-${SLURM_GPUS_PER_NODE:-?}} (CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset})"
+echo "Node cpuset: $(env -u OMP_NUM_THREADS nproc) logical CPUs ($(awk '/^Cpus_allowed_list:/{print $2}' /proc/self/status)) | OMP/BLAS threads=${OMP_NUM_THREADS}"
+numactl -s 2>/dev/null | awk '/^(policy|cpubind|membind):/{gsub(/[ \t]+$/, ""); printf "%s%s", (n++ ? " | " : "NUMA: "), $0} END{if (n) print ""}' || true
 nvidia-smi --query-gpu=name,memory.total,power.limit --format=csv || true
 
 echo "=== Running Public Evaluator ==="
