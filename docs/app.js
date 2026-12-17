@@ -2,13 +2,68 @@
   "use strict";
 
   const REPO_URL = "https://github.com/hkust-asc/ws26-02-perf-challenge";
-  const HANDLE_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-  const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
-  const MILLISECONDS = new Intl.NumberFormat("en-US", {
+  const CUTOFF_ISO = "2026-12-27T00:00:00+08:00";
+  const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+  const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+
+  const CPU_REF_MS = 2371.02;
+  const GPU_REF_MS = 35.08;
+
+  const BASELINES = [
+    {
+      id: "ref-gpu",
+      isRef: true,
+      handle: "baseline-pytorch-cuda",
+      stack: "PyTorch CUDA",
+      subtitle: "DeepSeek Flash calibration · V100 PCIe",
+      device: "GPU",
+      ms: GPU_REF_MS,
+      date: "17 Dec 2026"
+    },
+    {
+      id: "ref-cpu",
+      isRef: true,
+      handle: "baseline-numpy-cpu",
+      stack: "NumPy",
+      subtitle: "DeepSeek Flash calibration · 4 vCPU",
+      device: "CPU",
+      ms: CPU_REF_MS,
+      date: "17 Dec 2026"
+    }
+  ];
+
+  const TERMINAL_SNIPPETS = {
+    demo: [
+      { cmd: "ssh asc-lab" },
+      { cmd: "srun -p gpu --gpus-per-node=1 --pty bash" },
+      { cmd: "module load python/3.12-sci && python3 eval.py --suite demo" },
+      { dim: "# smoke PASS · public_small PASS" }
+    ],
+    batch: [
+      { cmd: "cp -R /shared/ws26-02-perf-challenge ~ && cd ~/ws26-02-perf-challenge" },
+      { cmd: "job=$(sbatch --parsable run_slurm.sh)" },
+      { cmd: "squeue -j \"$job\" && cat \"slurm-$job.out\"" },
+      { dim: "# runs all 4 public suites + 5 timed trials on V100" }
+    ],
+    submit: [
+      { cmd: "mkdir -p submissions/<github-handle>" },
+      { cmd: "cp solution.py modules.txt README.md submissions/<handle>/" },
+      { cmd: "gh pr create --repo hkust-asc/ws26-02-perf-challenge --fill" },
+      { dim: "# flat folder · UTF-8 · cutoff Dec 27, 00:00 HKT" }
+    ],
+    hack: [
+      { cmd: "python3 make_hack_example.py" },
+      { cmd: "python3 eval.py --verify-hack example_hack.npz --solution solution.py" },
+      { dim: "# exit 0: counterexample broke target · exit 1: defended" }
+    ]
+  };
+
+  const MS_FMT = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
-  const HKT_PARTS = new Intl.DateTimeFormat("en-GB", {
+
+  const HKT_FMT = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Hong_Kong",
     day: "2-digit",
     month: "short",
@@ -20,493 +75,1400 @@
 
   const state = {
     entries: [],
-    view: [],
     updated: null,
-    excluded: 0,
-    loading: true,
-    error: null,
-    filters: {
-      query: "",
-      stack: "all",
-      device: "all"
-    }
+    loadError: false,
+    view: "table",
+    device: "all",
+    scale: "log",
+    stack: "all",
+    query: "",
+    showBaselines: true,
+    termTab: "demo"
   };
 
-  const elements = {};
+  const el = {};
 
-  function cacheElements() {
-    elements.body = document.getElementById("leaderboard-body");
-    elements.tableWrap = document.getElementById("table-wrap");
-    elements.empty = document.getElementById("ledger-empty");
-    elements.noMatch = document.getElementById("ledger-nomatch");
-    elements.error = document.getElementById("ledger-error");
-    elements.errorDetail = document.getElementById("error-detail");
-    elements.status = document.getElementById("ledger-status");
-    elements.updated = document.getElementById("updated-status");
-    elements.note = document.getElementById("ledger-note");
-    elements.handleFilter = document.getElementById("handle-filter");
-    elements.stackFilter = document.getElementById("stack-filter");
-    elements.deviceButtons = Array.from(document.querySelectorAll(".device-button"));
-    elements.resetFilters = document.getElementById("reset-filters");
-    elements.clearNoMatch = document.getElementById("clear-nomatch");
+  function $(id) {
+    return document.getElementById(id);
   }
 
-  function bindEvents() {
-    elements.handleFilter.addEventListener("input", () => {
-      state.filters.query = elements.handleFilter.value.trim().toLowerCase();
-      applyFilters();
-    });
-
-    elements.handleFilter.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && elements.handleFilter.value) {
-        elements.handleFilter.value = "";
-        state.filters.query = "";
-        applyFilters();
-      }
-    });
-
-    elements.stackFilter.addEventListener("change", () => {
-      state.filters.stack = elements.stackFilter.value;
-      applyFilters();
-    });
-
-    elements.deviceButtons.forEach((button) => {
-      button.addEventListener("click", () => {
-        setDeviceFilter(button.dataset.device);
-      });
-    });
-
-    elements.resetFilters.addEventListener("click", () => {
-      resetFilters();
-      elements.handleFilter.focus();
-    });
-
-    elements.clearNoMatch.addEventListener("click", () => {
-      resetFilters();
-      elements.handleFilter.focus();
-    });
+  function elNode(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
-  async function init() {
-    cacheElements();
-    bindEvents();
-    setLoadingState();
+  function stackMeta(stackName) {
+    const s = String(stackName || "").toLowerCase();
+    if (s.includes("triton")) return { abbr: "TR", bg: "#eff6ff", fg: "#1d4ed8", bd: "#bfdbfe" };
+    if (s.includes("pytorch") || s.includes("torch")) return { abbr: "PT", bg: "#fff1ee", fg: "#d64527", bd: "#fbc7bc" };
+    if (s.includes("cuda") || s.includes("cupy") || s.includes("nvcc")) return { abbr: "CU", bg: "#edf9f0", fg: "#237a38", bd: "#b7e4c2" };
+    if (s.includes("rust")) return { abbr: "RS", bg: "#fdf2ec", fg: "#a83c12", bd: "#f5c7b0" };
+    if (s.includes("c++") || s.includes("cpp")) return { abbr: "C+", bg: "#eef4fb", fg: "#0b4f8a", bd: "#bfd5ee" };
+    if (s.includes("openmp") || s === "c" || s.startsWith("c ")) return { abbr: "C", bg: "#eef2f9", fg: "#2b4278", bd: "#c7d3eb" };
+    if (s.includes("numba")) return { abbr: "NB", bg: "#ecfafd", fg: "#0369a1", bd: "#bae6fd" };
+    if (s.includes("jax")) return { abbr: "JX", bg: "#f3efff", fg: "#5b21b6", bd: "#ddd6fe" };
+    if (s.includes("numpy") || s.includes("scipy")) return { abbr: "NP", bg: "#eef4fc", fg: "#2d5ca8", bd: "#c4d7f5" };
+    if (s.includes("open")) return { abbr: "#1", bg: "#fdf0e6", fg: "#c2410c", bd: "#f6d3b8" };
+    const clean = (stackName || "PY").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "PY";
+    return { abbr: clean, bg: "#f3f1ec", fg: "#57534e", bd: "#dcd8cf" };
+  }
 
-    try {
-      const response = await fetch(new URL("leaderboard.json", window.location.href), {
-        cache: "no-store"
-      });
+  function makeStackBadge(stackName, large) {
+    const meta = stackMeta(stackName);
+    const wrap = elNode("span", large ? "stack-badge stack-badge--lg" : "stack-badge");
+    wrap.style.background = meta.bg;
+    wrap.style.borderColor = meta.bd;
+    wrap.title = stackName || "Stack";
 
-      if (!response.ok) {
-        throw createLoadError(`Leaderboard request failed with HTTP ${response.status}.`, "network");
-      }
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const text = document.createElementNS(svgNS, "text");
+    text.setAttribute("x", "12");
+    text.setAttribute("y", "16");
+    text.setAttribute("text-anchor", "middle");
+    text.setAttribute("font-family", "JetBrains Mono, ui-monospace, monospace");
+    text.setAttribute("font-size", meta.abbr.length > 1 ? "10.5" : "12");
+    text.setAttribute("font-weight", "700");
+    text.setAttribute("fill", meta.fg);
+    text.textContent = meta.abbr;
+    svg.appendChild(text);
+    wrap.appendChild(svg);
+    return wrap;
+  }
 
-      let payload;
-      try {
-        payload = await response.json();
-      } catch (error) {
-        throw createLoadError("leaderboard.json is not valid JSON.", "schema");
-      }
+  function formatMs(ms) {
+    return MS_FMT.format(ms);
+  }
 
-      const normalized = normalizePayload(payload);
-      state.entries = normalized.entries;
-      state.updated = normalized.updated;
-      state.excluded = normalized.excluded;
-      state.loading = false;
-      state.error = null;
+  function formatSpeedup(ms) {
+    const ratio = CPU_REF_MS / ms;
+    if (ratio >= 100) return `${Math.round(ratio).toLocaleString("en-US")}×`;
+    if (ratio >= 10) return `${ratio.toFixed(1)}×`;
+    return `${ratio.toFixed(2)}×`;
+  }
 
-      populateStackFilter();
-      applyFilters();
-    } catch (error) {
-      renderError(error);
+  function computeBarPercent(ms, rows, scale) {
+    if (!rows.length) return 100;
+    const minMs = Math.min(...rows.map((r) => r.ms));
+    const maxMs = Math.max(...rows.map((r) => r.ms), CPU_REF_MS);
+    if (scale === "linear") {
+      const pct = (minMs / ms) * 100;
+      return Math.max(4, Math.min(100, pct));
     }
+    const logMin = Math.log10(minMs);
+    const logMax = Math.log10(Math.max(maxMs * 1.15, minMs * 2));
+    const logVal = Math.log10(ms);
+    const norm = 1 - (logVal - logMin) / Math.max(0.01, logMax - logMin);
+    return Math.max(12, Math.min(100, 14 + norm * 86));
   }
 
-  function createLoadError(message, code) {
-    const error = new Error(message);
-    error.code = code;
-    return error;
+  function normalizeEntry(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const handle = typeof raw.handle === "string" ? raw.handle.trim() : "";
+    const stack = typeof raw.stack === "string" ? raw.stack.trim() : "";
+    const device = raw.device === "CPU" || raw.device === "GPU" ? raw.device : "";
+    const sha = typeof raw.sha === "string" ? raw.sha.trim() : "";
+    const pr = Number(raw.pr);
+    const ms = Number(raw.ms);
+    if (!HANDLE_RE.test(handle) || !stack || !device || !SHA_RE.test(sha)) return null;
+    if (!Number.isInteger(pr) || pr <= 0 || !Number.isFinite(ms) || ms <= 0) return null;
+    const radar = raw.radar && typeof raw.radar === "object" ? raw.radar : null;
+    return { isRef: false, handle, stack, device, pr, sha, ms, radar };
   }
 
   function normalizePayload(payload) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw createLoadError("The leaderboard root must be a JSON object.", "schema");
+    if (!payload || typeof payload !== "object" || !Array.isArray(payload.entries)) {
+      throw new Error("Invalid leaderboard.json schema");
     }
-
-    if (!Object.prototype.hasOwnProperty.call(payload, "entries") || !Array.isArray(payload.entries)) {
-      throw createLoadError("leaderboard.json must include an entries array.", "schema");
-    }
-
     let updated = null;
-    if (payload.updated !== null && payload.updated !== undefined) {
-      if (typeof payload.updated !== "string" || Number.isNaN(Date.parse(payload.updated))) {
-        throw createLoadError("updated must be null or an ISO timestamp.", "schema");
-      }
+    if (typeof payload.updated === "string" && !Number.isNaN(Date.parse(payload.updated))) {
       updated = new Date(payload.updated);
     }
+    const entries = payload.entries.map(normalizeEntry).filter(Boolean);
+    entries.sort((a, b) => a.ms - b.ms || a.pr - b.pr || a.handle.localeCompare(b.handle));
+    entries.forEach((entry, index) => {
+      entry.rank = index + 1;
+    });
+    return { updated, entries };
+  }
 
-    let excluded = 0;
-    const entries = [];
-
-    payload.entries.forEach((rawEntry) => {
-      const entry = normalizeEntry(rawEntry);
-      if (entry) {
-        entries.push(entry);
+  function renderTerminal() {
+    const lines = TERMINAL_SNIPPETS[state.termTab] || TERMINAL_SNIPPETS.demo;
+    const frag = document.createDocumentFragment();
+    lines.forEach((line) => {
+      const code = document.createElement("code");
+      if (line.dim) {
+        code.className = "t-dim";
+        code.textContent = line.dim;
       } else {
-        excluded += 1;
+        const prompt = elNode("span", "t-prompt", "$ ");
+        code.append(prompt, document.createTextNode(line.cmd));
       }
+      frag.appendChild(code);
     });
-
-    entries.sort((left, right) => {
-      if (left.ms !== right.ms) {
-        return left.ms - right.ms;
-      }
-      const handleOrder = left.handle.localeCompare(right.handle, "en", { sensitivity: "base" });
-      if (handleOrder !== 0) {
-        return handleOrder;
-      }
-      return left.pr - right.pr;
+    el.termBody.replaceChildren(frag);
+    el.termTabs.forEach((btn) => {
+      btn.setAttribute("aria-selected", String(btn.dataset.term === state.termTab));
     });
-
-    let currentRank = 0;
-    let previousMs = null;
-    const rankedEntries = entries.map((entry, index) => {
-      if (index === 0 || entry.ms !== previousMs) {
-        currentRank = index + 1;
-        previousMs = entry.ms;
-      }
-      return { ...entry, rank: currentRank };
-    });
-
-    return { updated, entries: rankedEntries, excluded };
   }
 
-  function normalizeEntry(rawEntry) {
-    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
-      return null;
+  async function copyTerminalCommands() {
+    const lines = TERMINAL_SNIPPETS[state.termTab] || [];
+    const text = lines.filter((l) => l.cmd).map((l) => l.cmd).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      el.termCopy.textContent = "Copied";
+      setTimeout(() => {
+        el.termCopy.textContent = "Copy";
+      }, 1500);
+    } catch {
+      el.termCopy.textContent = "Press Ctrl+C";
+      setTimeout(() => {
+        el.termCopy.textContent = "Copy";
+      }, 1500);
     }
-
-    if (typeof rawEntry.handle !== "string") {
-      return null;
-    }
-    const handle = rawEntry.handle.trim();
-    if (!HANDLE_PATTERN.test(handle) || handle.includes("--")) {
-      return null;
-    }
-
-    if (typeof rawEntry.stack !== "string") {
-      return null;
-    }
-    const stack = rawEntry.stack.trim();
-    if (!stack || stack.length > 40) {
-      return null;
-    }
-
-    if (typeof rawEntry.device !== "string") {
-      return null;
-    }
-    const device = rawEntry.device.trim().toUpperCase();
-    if (device !== "CPU" && device !== "GPU") {
-      return null;
-    }
-
-    if (typeof rawEntry.ms !== "number" || !Number.isFinite(rawEntry.ms) || rawEntry.ms <= 0) {
-      return null;
-    }
-
-    if (!Number.isInteger(rawEntry.pr) || rawEntry.pr < 1) {
-      return null;
-    }
-
-    if (typeof rawEntry.sha !== "string") {
-      return null;
-    }
-    const sha = rawEntry.sha.trim().toLowerCase();
-    if (!SHA_PATTERN.test(sha)) {
-      return null;
-    }
-
-    return {
-      handle,
-      stack,
-      device,
-      ms: rawEntry.ms,
-      pr: rawEntry.pr,
-      sha
-    };
   }
 
-  function populateStackFilter() {
-    const stackMap = new Map();
-    state.entries.forEach((entry) => {
-      const key = entry.stack.toLowerCase();
-      if (!stackMap.has(key)) {
-        stackMap.set(key, entry.stack);
-      }
+  function updateCountdownAndSchedule() {
+    const now = new Date();
+    const cutoff = new Date(CUTOFF_ISO);
+    const diffMs = cutoff.getTime() - now.getTime();
+    if (diffMs <= 0) {
+      el.statCountdown.textContent = "Closed";
+      el.statCountdownLabel.textContent = "initial PR window";
+    } else {
+      const totalHours = Math.floor(diffMs / 3600000);
+      const days = Math.floor(totalHours / 24);
+      const hours = totalHours % 24;
+      el.statCountdown.textContent = days > 0 ? `${days}d ${hours}h` : `${hours}h`;
+      el.statCountdownLabel.textContent = "to Dec 27 cutoff";
+    }
+
+    const hktDateStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Hong_Kong",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(now);
+
+    const parts = {};
+    HKT_FMT.formatToParts(now).forEach((p) => {
+      parts[p.type] = p.value;
     });
+    el.hktNow.textContent = `Now: ${parts.day} ${parts.month} ${parts.year} · ${parts.hour}:${parts.minute} HKT`;
 
-    const options = Array.from(stackMap.entries()).sort((left, right) =>
-      left[1].localeCompare(right[1], "en", { sensitivity: "base" })
-    );
-
-    elements.stackFilter.replaceChildren();
-    const allOption = document.createElement("option");
-    allOption.value = "all";
-    allOption.textContent = "All stacks";
-    elements.stackFilter.append(allOption);
-
-    options.forEach(([value, label]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      elements.stackFilter.append(option);
+    document.querySelectorAll("#schedule-rail .rail__item").forEach((item) => {
+      const active = hktDateStr >= item.dataset.start && hktDateStr <= item.dataset.end;
+      item.classList.toggle("is-active", active);
     });
-
-    if (state.filters.stack !== "all" && !stackMap.has(state.filters.stack)) {
-      state.filters.stack = "all";
-    }
-    elements.stackFilter.value = state.filters.stack;
   }
 
-  function setDeviceFilter(device) {
-    state.filters.device = device;
-    elements.deviceButtons.forEach((button) => {
-      const isActive = button.dataset.device === device;
-      button.classList.toggle("is-active", isActive);
-      button.setAttribute("aria-pressed", String(isActive));
-    });
-    applyFilters();
-  }
+  function renderHero() {
+    const count = state.entries.length;
+    el.statEntries.textContent = String(count);
+    el.statEntriesLabel.textContent = count === 1 ? "qualified entry" : "qualified entries";
 
-  function resetFilters() {
-    state.filters.query = "";
-    state.filters.stack = "all";
-    state.filters.device = "all";
-    elements.handleFilter.value = "";
-    elements.stackFilter.value = "all";
-    elements.deviceButtons.forEach((button) => {
-      const isActive = button.dataset.device === "all";
-      button.classList.toggle("is-active", isActive);
-      button.setAttribute("aria-pressed", String(isActive));
-    });
-    applyFilters();
-  }
-
-  function hasActiveFilters() {
-    return (
-      state.filters.query !== "" ||
-      state.filters.stack !== "all" ||
-      state.filters.device !== "all"
-    );
-  }
-
-  function applyFilters() {
-    elements.resetFilters.disabled = !hasActiveFilters();
-
-    if (state.loading || state.error) {
-      return;
+    if (count > 0) {
+      const best = state.entries[0];
+      el.statBest.textContent = `${formatMs(best.ms)} ms`;
+      el.statBestLabel.textContent = `fastest (#1 ${best.handle})`;
+      el.statSpeedup.textContent = formatSpeedup(best.ms);
+      el.leadersEyebrow.textContent = "Current leaders";
+    } else {
+      el.statBest.textContent = `${formatMs(GPU_REF_MS)} ms`;
+      el.statBestLabel.textContent = "GPU baseline";
+      el.statSpeedup.textContent = formatSpeedup(GPU_REF_MS);
+      el.leadersEyebrow.textContent = "Targets to beat";
     }
 
-    const { query, stack, device } = state.filters;
-    state.view = state.entries.filter((entry) => {
-      if (device !== "all" && entry.device !== device) {
-        return false;
-      }
-      if (stack !== "all" && entry.stack.toLowerCase() !== stack) {
-        return false;
-      }
-      if (query && !entry.handle.toLowerCase().includes(query)) {
-        return false;
+    const frag = document.createDocumentFragment();
+
+    if (count > 0) {
+      state.entries.slice(0, 3).forEach((entry) => {
+        const btn = elNode("button", "news__row");
+        btn.type = "button";
+        btn.addEventListener("click", () => openEntryModal(entry));
+
+        const badge = makeStackBadge(entry.stack, true);
+        const textWrap = document.createElement("div");
+        textWrap.append(elNode("span", "news__title", entry.handle));
+        const sub = elNode("span", "news__sub");
+        sub.append(
+          elNode("span", "news__rk", `#${entry.rank}`),
+          document.createTextNode(` · ${entry.stack} · ${entry.device}`)
+        );
+        textWrap.append(sub);
+
+        const metric = elNode("div", "news__metric");
+        metric.append(
+          document.createTextNode(`${formatMs(entry.ms)} ms`),
+          elNode("small", "", formatSpeedup(entry.ms))
+        );
+        const chev = elNode("span", "news__chev", "›");
+        btn.append(badge, textWrap, metric, chev);
+        frag.appendChild(btn);
+      });
+    } else {
+      const openRow = elNode("a", "news__row");
+      openRow.href = `${REPO_URL}#submit-a-pull-request`;
+      openRow.target = "_blank";
+      openRow.rel = "noopener noreferrer";
+      const openBadge = makeStackBadge("open", true);
+      const openText = document.createElement("div");
+      openText.append(elNode("span", "news__title", "Claim rank #1"));
+      const openSub = elNode("span", "news__sub");
+      openSub.append(
+        elNode("span", "news__rk--open", "Open"),
+        document.createTextNode(" · Beat 35.08 ms or submit any verified run")
+      );
+      openText.append(openSub);
+      const openMetric = elNode("div", "news__metric");
+      openMetric.append(document.createTextNode("PR ↗"), elNode("small", "", "Before Dec 27"));
+      openRow.append(openBadge, openText, openMetric, elNode("span", "news__chev", "›"));
+      frag.appendChild(openRow);
+
+      BASELINES.forEach((ref) => {
+        const btn = elNode("button", "news__row");
+        btn.type = "button";
+        btn.addEventListener("click", () => openEntryModal(ref));
+
+        const badge = makeStackBadge(ref.stack, true);
+        const textWrap = document.createElement("div");
+        textWrap.append(elNode("span", "news__title", ref.handle));
+        const sub = elNode("span", "news__sub");
+        sub.append(
+          elNode("span", "news__rk--ref", `REF · ${ref.device}`),
+          document.createTextNode(` · ${ref.stack}`)
+        );
+        textWrap.append(sub);
+
+        const metric = elNode("div", "news__metric");
+        metric.append(
+          document.createTextNode(`${formatMs(ref.ms)} ms`),
+          elNode("small", "", formatSpeedup(ref.ms))
+        );
+        btn.append(badge, textWrap, metric, elNode("span", "news__chev", "›"));
+        frag.appendChild(btn);
+      });
+    }
+
+    el.heroLeaders.replaceChildren(frag);
+  }
+
+  function populateStacks() {
+    const seen = new Map();
+    [...state.entries, ...BASELINES].forEach((row) => {
+      const key = row.stack.toLowerCase();
+      if (!seen.has(key)) seen.set(key, row.stack);
+    });
+    const prev = state.stack;
+    const frag = document.createDocumentFragment();
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "All stacks";
+    frag.appendChild(allOpt);
+
+    Array.from(seen.values())
+      .sort((a, b) => a.localeCompare(b))
+      .forEach((stack) => {
+        const opt = document.createElement("option");
+        opt.value = stack;
+        opt.textContent = stack;
+        frag.appendChild(opt);
+      });
+    el.stackFilter.replaceChildren(frag);
+    el.stackFilter.value = seen.has(prev.toLowerCase()) ? prev : "all";
+    state.stack = el.stackFilter.value;
+  }
+
+  function getFilteredRows() {
+    const pool = state.showBaselines ? [...state.entries, ...BASELINES] : [...state.entries];
+    const filtered = pool.filter((row) => {
+      if (state.device !== "all" && row.device !== state.device) return false;
+      if (state.stack !== "all" && row.stack.toLowerCase() !== state.stack.toLowerCase()) return false;
+      if (state.query) {
+        const hay = `${row.handle} ${row.stack} ${row.device}`.toLowerCase();
+        if (!hay.includes(state.query)) return false;
       }
       return true;
     });
-
-    renderUpdatedStatus();
-    renderDataNote();
-
-    if (state.entries.length === 0) {
-      renderEmptyState();
-      return;
-    }
-
-    if (state.view.length === 0) {
-      renderNoMatchState();
-      return;
-    }
-
-    renderRows(state.view);
+    filtered.sort((a, b) => a.ms - b.ms || (a.isRef ? 1 : -1));
+    return filtered;
   }
 
-  function renderRows(entries) {
-    elements.tableWrap.hidden = false;
-    elements.empty.hidden = true;
-    elements.noMatch.hidden = true;
-    elements.error.hidden = true;
+  function hasActiveFilters() {
+    return state.device !== "all" || state.stack !== "all" || state.query !== "" || !state.showBaselines;
+  }
 
-    const fragment = document.createDocumentFragment();
-    entries.forEach((entry) => {
-      const row = document.createElement("tr");
-      if (entry.rank <= 3) {
-        row.classList.add("is-podium");
+  function renderBoard() {
+    const rows = getFilteredRows();
+    const totalEntries = state.entries.length;
+    const visibleEntries = rows.filter((r) => !r.isRef).length;
+    const visibleRefs = rows.filter((r) => r.isRef).length;
+
+    el.boardChip.textContent =
+      totalEntries > 0 ? `${totalEntries} ranked` : "2 calibration baselines";
+
+    const parts = [];
+    parts.push(`${visibleEntries} qualified ${visibleEntries === 1 ? "run" : "runs"}`);
+    if (visibleRefs > 0) parts.push(`${visibleRefs} REF ${visibleRefs === 1 ? "baseline" : "baselines"}`);
+    el.ledgerStatus.textContent = parts.join(" · ");
+    el.resetFilters.hidden = !hasActiveFilters();
+
+    if (state.updated) {
+      const p = {};
+      HKT_FMT.formatToParts(state.updated).forEach((item) => {
+        p[item.type] = item.value;
+      });
+      el.updatedStatus.textContent = `Updated ${p.day} ${p.month} · ${p.hour}:${p.minute} HKT`;
+    } else {
+      el.updatedStatus.textContent = totalEntries > 0 ? "Updated recently" : "Awaiting first PR";
+    }
+
+    el.barsScaleChip.textContent =
+      state.scale === "log" ? "Log scale · fuller bar = faster" : "Linear throughput · fuller bar = faster";
+
+    const empty = rows.length === 0;
+    el.emptyFilter.hidden = !empty;
+    el.tableView.hidden = empty || state.view !== "table";
+    el.barsView.hidden = empty || state.view !== "bars";
+
+    if (!empty) {
+      renderTable(rows);
+      renderBars(rows, el.barsList);
+    }
+    renderTrackCards();
+  }
+
+  function renderTable(rows) {
+    const frag = document.createDocumentFragment();
+
+    if (state.entries.length === 0 && !hasActiveFilters()) {
+      const tr = elNode("tr", "row-open");
+      const tdRk = elNode("td", "rk", "#1");
+      const tdImpl = document.createElement("td");
+      const impl = elNode("div", "impl");
+      impl.append(makeStackBadge("open", false));
+      const text = document.createElement("div");
+      text.append(
+        elNode("div", "impl__name", "Claim rank #1"),
+        elNode("div", "impl__sub", "Any verified FP64 run qualifies for team draft")
+      );
+      impl.append(text);
+      tdImpl.append(impl);
+
+      const tdMs = elNode("td", "num mono", "—");
+      const tdSpd = elNode("td", "num mono", "—");
+      const tdDev = elNode("td", "hide-sm");
+      tdDev.append(elNode("span", "chip chip--warn", "OPEN"));
+      const tdPr = elNode("td", "num hide-sm");
+      const link = elNode("a", "mono-link", "Submit ↗");
+      link.href = `${REPO_URL}#submit-a-pull-request`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      tdPr.append(link);
+      const tdSha = elNode("td", "num hide-sm mono", "—");
+      tr.append(tdRk, tdImpl, tdMs, tdSpd, tdDev, tdPr, tdSha);
+      frag.appendChild(tr);
+    }
+
+    rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      if (row.isRef) tr.className = "row-ref";
+      tr.dataset.clickable = "true";
+      tr.addEventListener("click", (evt) => {
+        if (evt.target.closest("a")) return;
+        openEntryModal(row);
+      });
+
+      const tdRk = elNode("td", "rk");
+      if (row.isRef) {
+        tdRk.append(elNode("span", "chip chip--ref", "REF"));
+      } else {
+        tdRk.textContent = String(row.rank);
       }
 
-      const rankCell = document.createElement("td");
-      rankCell.className = "rank-cell";
-      rankCell.dataset.label = "Pos.";
-      const rankMark = document.createElement("span");
-      rankMark.className = "rank-mark";
-      rankMark.textContent = String(entry.rank).padStart(2, "0");
-      rankCell.append(rankMark);
+      const tdImpl = document.createElement("td");
+      const impl = elNode("div", "impl");
+      impl.append(makeStackBadge(row.stack, false));
+      const text = document.createElement("div");
+      text.append(
+        elNode("div", "impl__name", row.handle),
+        elNode("div", "impl__sub", row.isRef ? row.subtitle : `${row.stack} · @${row.handle}`)
+      );
+      impl.append(text);
+      tdImpl.append(impl);
 
-      const handleCell = document.createElement("td");
-      handleCell.className = "handle-cell";
-      handleCell.dataset.label = "Handle";
-      const handleLink = document.createElement("a");
-      handleLink.className = "handle-link";
-      handleLink.href = `https://github.com/${encodeURIComponent(entry.handle)}`;
-      handleLink.target = "_blank";
-      handleLink.rel = "noopener noreferrer";
-      handleLink.textContent = entry.handle;
-      handleLink.setAttribute("aria-label", `${entry.handle} on GitHub`);
-      handleCell.append(handleLink);
+      const tdMs = elNode("td", "num");
+      const score = elNode("div", "score");
+      const val = document.createElement("span");
+      val.append(elNode("b", "", formatMs(row.ms)), elNode("span", "score__unit", "ms"));
+      const bar = elNode("span", "score__bar");
+      const fill = document.createElement("i");
+      fill.style.width = `${computeBarPercent(row.ms, rows, state.scale).toFixed(1)}%`;
+      bar.append(fill);
+      score.append(val, bar);
+      tdMs.append(score);
 
-      const stackCell = document.createElement("td");
-      stackCell.dataset.label = "Stack";
-      const stackChip = document.createElement("span");
-      stackChip.className = "stack-chip";
-      stackChip.textContent = entry.stack;
-      stackCell.append(stackChip);
+      const tdSpd = elNode("td", "num mono", formatSpeedup(row.ms));
 
-      const deviceCell = document.createElement("td");
-      deviceCell.dataset.label = "Device";
-      const deviceChip = document.createElement("span");
-      deviceChip.className = `device-chip ${entry.device === "GPU" ? "device-gpu" : "device-cpu"}`;
-      deviceChip.textContent = entry.device;
-      deviceCell.append(deviceChip);
+      const tdDev = elNode("td", "hide-sm");
+      tdDev.append(elNode("span", row.device === "GPU" ? "chip chip--gpu" : "chip chip--cpu", row.device));
 
-      const medianCell = document.createElement("td");
-      medianCell.className = "ms-cell";
-      medianCell.dataset.label = "Median";
-      const medianValue = document.createElement("span");
-      medianValue.className = "ms-value";
-      medianValue.textContent = MILLISECONDS.format(entry.ms);
-      const medianUnit = document.createElement("span");
-      medianUnit.className = "ms-unit";
-      medianUnit.textContent = "ms";
-      medianCell.append(medianValue, medianUnit);
+      const tdPr = elNode("td", "num hide-sm");
+      if (row.isRef) {
+        tdPr.textContent = "—";
+        tdPr.classList.add("muted");
+      } else {
+        const prA = elNode("a", "mono-link", `#${row.pr}`);
+        prA.href = `${REPO_URL}/pull/${row.pr}`;
+        prA.target = "_blank";
+        prA.rel = "noopener noreferrer";
+        tdPr.append(prA);
+      }
 
-      const prCell = document.createElement("td");
-      prCell.dataset.label = "PR";
-      const prLink = document.createElement("a");
-      prLink.className = "pr-link";
-      prLink.href = `${REPO_URL}/pull/${entry.pr}`;
-      prLink.target = "_blank";
-      prLink.rel = "noopener noreferrer";
-      prLink.textContent = `#${entry.pr}`;
-      prLink.setAttribute("aria-label", `Pull request ${entry.pr}`);
-      prCell.append(prLink);
+      const tdSha = elNode("td", "num hide-sm");
+      if (row.isRef) {
+        tdSha.textContent = "cal";
+        tdSha.classList.add("muted", "mono");
+      } else {
+        const shaA = elNode("a", "mono-link", row.sha.slice(0, 7));
+        shaA.href = `${REPO_URL}/commit/${row.sha}`;
+        shaA.target = "_blank";
+        shaA.rel = "noopener noreferrer";
+        tdSha.append(shaA);
+      }
 
-      const commitCell = document.createElement("td");
-      commitCell.dataset.label = "Commit";
-      const commitLink = document.createElement("a");
-      commitLink.className = "commit-link";
-      commitLink.href = `${REPO_URL}/commit/${entry.sha}`;
-      commitLink.target = "_blank";
-      commitLink.rel = "noopener noreferrer";
-      commitLink.textContent = entry.sha.slice(0, 7);
-      commitLink.title = entry.sha;
-      commitLink.setAttribute("aria-label", `Commit ${entry.sha}`);
-      commitCell.append(commitLink);
-
-      row.append(rankCell, handleCell, stackCell, deviceCell, medianCell, prCell, commitCell);
-      fragment.append(row);
+      tr.append(tdRk, tdImpl, tdMs, tdSpd, tdDev, tdPr, tdSha);
+      frag.appendChild(tr);
     });
 
-    elements.body.replaceChildren(fragment);
-    updateLedgerStatus(entries.length);
+    el.tbody.replaceChildren(frag);
   }
 
-  function renderEmptyState() {
-    elements.tableWrap.hidden = true;
-    elements.empty.hidden = false;
-    elements.noMatch.hidden = true;
-    elements.error.hidden = true;
-    elements.status.textContent = "0 qualified runs";
-  }
+  function renderBars(rows, container) {
+    const frag = document.createDocumentFragment();
+    rows.forEach((row, idx) => {
+      const cls = ["tbar"];
+      if (row.isRef) cls.push("tbar--ref");
+      else if (idx === 0 || row.rank === 1) cls.push("tbar--first");
+      const btn = elNode("button", cls.join(" "));
+      btn.type = "button";
+      btn.addEventListener("click", () => openEntryModal(row));
 
-  function renderNoMatchState() {
-    elements.tableWrap.hidden = true;
-    elements.empty.hidden = true;
-    elements.noMatch.hidden = false;
-    elements.error.hidden = true;
-    elements.status.textContent = `0 of ${state.entries.length} qualified runs match`;
-  }
+      const fill = elNode("span", "tbar__fill");
+      fill.style.width = `${computeBarPercent(row.ms, rows, state.scale).toFixed(1)}%`;
+      const rk = elNode("span", "tbar__rk", row.isRef ? "REF" : String(row.rank));
+      const badge = makeStackBadge(row.stack, false);
+      const name = elNode("span", "tbar__name", row.handle);
+      const val = elNode("span", "tbar__val", `${formatMs(row.ms)} ms`);
+      const spd = elNode("span", "tbar__sub", formatSpeedup(row.ms));
 
-  function updateLedgerStatus(visibleCount) {
-    const total = state.entries.length;
-    const totalLabel = pluralize(total, "qualified run");
-    if (visibleCount === total && !hasActiveFilters()) {
-      elements.status.textContent = totalLabel;
-      return;
-    }
-    elements.status.textContent = `${visibleCount} of ${totalLabel} shown`;
-  }
-
-  function pluralize(count, singular) {
-    return `${count} ${singular}${count === 1 ? "" : "s"}`;
-  }
-
-  function renderUpdatedStatus() {
-    if (!state.updated) {
-      elements.updated.textContent =
-        state.entries.length > 0 ? "Update time not published" : "Awaiting first qualifying run";
-      return;
-    }
-
-    const parts = {};
-    HKT_PARTS.formatToParts(state.updated).forEach((part) => {
-      parts[part.type] = part.value;
+      btn.append(fill, rk, badge, name, val, spd);
+      frag.appendChild(btn);
     });
-    elements.updated.textContent = `Updated ${parts.day} ${parts.month} ${parts.year} · ${parts.hour}:${parts.minute} HKT`;
+    container.replaceChildren(frag);
   }
 
-  function renderDataNote() {
-    const baseNote = "Ranks are global. Filtering narrows the view without re-ranking entries.";
-    if (state.excluded > 0) {
-      const excludedNote = `${pluralize(state.excluded, "malformed entry")} omitted from the ledger.`;
-      elements.note.textContent = `${excludedNote} ${baseNote}`;
+  function renderTrackCards() {
+    const renderOne = (device, container, countEl) => {
+      const entries = state.entries.filter((e) => e.device === device);
+      const refs = BASELINES.filter((b) => b.device === device);
+      const combined = [...entries, ...refs].sort((a, b) => a.ms - b.ms).slice(0, 6);
+      renderBars(combined, container);
+      countEl.textContent =
+        entries.length > 0
+          ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"} + 1 REF`
+          : "1 calibration baseline";
+    };
+    renderOne("GPU", el.gpuTrackBars, el.gpuTrackCount);
+    renderOne("CPU", el.cpuTrackBars, el.cpuTrackCount);
+  }
+
+  function buildRadarSvg(radar) {
+    const axes = [
+      { key: "cpu", label: "CPU" },
+      { key: "gpu", label: "GPU" },
+      { key: "algorithm", label: "Algorithm" },
+      { key: "system", label: "System" },
+      { key: "rigor", label: "Rigor" }
+    ];
+    const values = axes.map((a) => {
+      const v = Number(radar[a.key]);
+      return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : 0;
+    });
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 260 220");
+    svg.setAttribute("width", "240");
+    svg.setAttribute("height", "204");
+    const cx = 130;
+    const cy = 114;
+    const R = 74;
+
+    for (let ring = 1; ring <= 5; ring += 1) {
+      const pts = axes.map((_, i) => {
+        const ang = -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
+        const r = (R * ring) / 5;
+        return `${(cx + r * Math.cos(ang)).toFixed(1)},${(cy + r * Math.sin(ang)).toFixed(1)}`;
+      });
+      const poly = document.createElementNS(svgNS, "polygon");
+      poly.setAttribute("points", pts.join(" "));
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", "#dcd8cf");
+      poly.setAttribute("stroke-width", "1");
+      svg.appendChild(poly);
+    }
+
+    axes.forEach((a, i) => {
+      const ang = -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
+      const x2 = cx + R * Math.cos(ang);
+      const y2 = cy + R * Math.sin(ang);
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", String(cx));
+      line.setAttribute("y1", String(cy));
+      line.setAttribute("x2", x2.toFixed(1));
+      line.setAttribute("y2", y2.toFixed(1));
+      line.setAttribute("stroke", "#e7e4dd");
+      svg.appendChild(line);
+
+      const lx = cx + (R + 20) * Math.cos(ang);
+      const ly = cy + (R + 18) * Math.sin(ang);
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", lx.toFixed(1));
+      label.setAttribute("y", (ly + 4).toFixed(1));
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("font-family", "JetBrains Mono, monospace");
+      label.setAttribute("font-size", "10.5");
+      label.setAttribute("fill", "#57534e");
+      label.textContent = `${a.label} ${values[i].toFixed(1)}`;
+      svg.appendChild(label);
+    });
+
+    const dataPts = values.map((v, i) => {
+      const ang = -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
+      const r = (R * v) / 5;
+      return `${(cx + r * Math.cos(ang)).toFixed(1)},${(cy + r * Math.sin(ang)).toFixed(1)}`;
+    });
+    const area = document.createElementNS(svgNS, "polygon");
+    area.setAttribute("points", dataPts.join(" "));
+    area.setAttribute("fill", "rgba(37, 99, 235, 0.18)");
+    area.setAttribute("stroke", "#2563eb");
+    area.setAttribute("stroke-width", "2");
+    svg.appendChild(area);
+    return svg;
+  }
+
+  function openEntryModal(entry) {
+    const frag = document.createDocumentFragment();
+
+    const head = elNode("div", "modal-head");
+    head.append(makeStackBadge(entry.stack, true));
+    const titleWrap = document.createElement("div");
+    const h3 = elNode("h3", "", entry.handle);
+    h3.id = "modal-title";
+    const subText = entry.isRef
+      ? `${entry.stack} · Calibration baseline (${entry.date})`
+      : `Rank #${entry.rank} · ${entry.stack} · ${entry.device}`;
+    titleWrap.append(h3, elNode("div", "modal-sub", subText));
+    head.append(titleWrap);
+    frag.appendChild(head);
+
+    const kpis = elNode("div", "kpis");
+    const addKpi = (label, value, main) => {
+      const box = elNode("div", main ? "kpi kpi--main" : "kpi");
+      box.append(elNode("span", "", label), elNode("b", "", value));
+      kpis.appendChild(box);
+    };
+    addKpi("Median wall time", `${formatMs(entry.ms)} ms`, true);
+    addKpi("vs CPU ref", formatSpeedup(entry.ms), false);
+    addKpi("vs GPU ref", `${(GPU_REF_MS / entry.ms).toFixed(2)}×`, false);
+    addKpi("Device", entry.device, false);
+    frag.appendChild(kpis);
+
+    if (entry.radar) {
+      const box = elNode("div", "radar-box");
+      box.append(buildRadarSvg(entry.radar));
+      frag.appendChild(box);
+    }
+
+    const actions = elNode("div", "modal-actions");
+    if (entry.isRef) {
+      const p = elNode(
+        "p",
+        "muted",
+        "Measured on 1× Tesla V100 PCIe 32 GB (150 W), 4 vCPU, 8 GB RAM in FP64 across 3 seeded trials. Calibration points do not occupy ranked slots."
+      );
+      p.style.margin = "0 0 8px";
+      p.style.fontSize = "13.5px";
+      frag.appendChild(p);
+      const submitA = elNode("a", "btn-dark", "Beat this baseline: submit PR ↗");
+      submitA.href = `${REPO_URL}#submit-a-pull-request`;
+      submitA.target = "_blank";
+      submitA.rel = "noopener noreferrer";
+      actions.append(submitA);
+    } else {
+      const codeA = elNode("a", "btn-dark", "View submission ↗");
+      codeA.href = `${REPO_URL}/tree/main/submissions/${encodeURIComponent(entry.handle)}`;
+      codeA.target = "_blank";
+      codeA.rel = "noopener noreferrer";
+      const prA = elNode("a", "btn-line", `PR #${entry.pr} ↗`);
+      prA.href = `${REPO_URL}/pull/${entry.pr}`;
+      prA.target = "_blank";
+      prA.rel = "noopener noreferrer";
+      const shaA = elNode("a", "btn-line", `Commit ${entry.sha.slice(0, 7)} ↗`);
+      shaA.href = `${REPO_URL}/commit/${entry.sha}`;
+      shaA.target = "_blank";
+      shaA.rel = "noopener noreferrer";
+      actions.append(codeA, prA, shaA);
+    }
+    frag.appendChild(actions);
+
+    el.modalContent.replaceChildren(frag);
+    if (typeof el.modal.showModal === "function") {
+      el.modal.showModal();
+    }
+  }
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function buildSimulation() {
+    const N = 24;
+    const D = 8;
+    const G = 16;
+    const STEPS = 20;
+    const DT = 0.08;
+    const rand = mulberry32(20261217);
+    const randn = () => {
+      const u1 = Math.max(1e-9, rand());
+      const u2 = rand();
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+
+    const P = Array.from({ length: N }, () => Array.from({ length: D }, () => randn() * 1.1));
+    const M = Array.from({ length: D }, () => Array.from({ length: D }, () => randn() * 0.5));
+
+    const PM = P.map((row) =>
+      Array.from({ length: D }, (_, b) => row.reduce((acc, v, a) => acc + v * M[a][b], 0))
+    );
+    const invSqrtD = 1 / Math.sqrt(D);
+    const A = Array.from({ length: N }, (_, i) => {
+      const scores = P.map((pj) => PM[i].reduce((acc, v, b) => acc + v * pj[b], 0) * invSqrtD);
+      const m = Math.max(...scores);
+      const exps = scores.map((s) => Math.exp(s - m));
+      const sum = exps.reduce((a, b) => a + b, 0);
+      return exps.map((e) => e / sum);
+    });
+    const energy = A.map((weights) => {
+      let e = 0;
+      for (let d = 0; d < D; d += 1) {
+        let ud = 0;
+        for (let j = 0; j < N; j += 1) ud += weights[j] * P[j][d];
+        e += ud * ud;
+      }
+      return e;
+    });
+
+    const pts = Array.from({ length: N }, (_, i) => {
+      const ang = (i / N) * Math.PI * 2 - Math.PI / 2;
+      const ring = i % 2 === 0 ? 1.0 : 0.72;
+      return {
+        id: i,
+        nx: 0.5 + 0.37 * ring * Math.cos(ang),
+        ny: 0.5 + 0.37 * ring * Math.sin(ang)
+      };
+    });
+
+    const hotspots = [
+      [4, 5],
+      [4, 11],
+      [10, 4],
+      [11, 11],
+      [7, 8]
+    ];
+    const coordsHotspot = Array.from({ length: N }, (_, i) => hotspots[i % hotspots.length]);
+    const coordsUniform = Array.from({ length: N }, () => [
+      Math.floor(rand() * G),
+      Math.floor(rand() * G)
+    ]);
+
+    const baseGrid = Array.from({ length: G }, () =>
+      Array.from({ length: G }, () => (rand() - 0.5) * 0.9)
+    );
+
+    function makeScatter(coords) {
+      const grid = baseGrid.map((row) => row.slice());
+      const buckets = new Map();
+      coords.forEach(([r, c], i) => {
+        grid[r][c] += energy[i];
+        const key = `${r},${c}`;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(i);
+      });
+      return { coords, grid, buckets };
+    }
+
+    const scatterHotspot = makeScatter(coordsHotspot);
+    const scatterUniform = makeScatter(coordsUniform);
+
+    const initStencil = scatterHotspot.grid.map((row) => row.slice());
+    initStencil[0][5] += 4.2;
+    initStencil[15][10] += 3.8;
+    initStencil[7][0] += 3.4;
+
+    const frames = [initStencil];
+    for (let s = 0; s < STEPS; s += 1) {
+      const cur = frames[s];
+      const next = Array.from({ length: G }, () => new Array(G).fill(0));
+      for (let r = 0; r < G; r += 1) {
+        const up = (r - 1 + G) % G;
+        const dn = (r + 1) % G;
+        for (let c = 0; c < G; c += 1) {
+          const lt = (c - 1 + G) % G;
+          const rt = (c + 1) % G;
+          const center = cur[r][c];
+          const lap = cur[up][c] + cur[dn][c] + cur[r][lt] + cur[r][rt] - 4 * center;
+          next[r][c] = center + DT * (0.2 * lap - 0.1 * Math.tanh(center) + 0.05 * Math.sin(center));
+        }
+      }
+      frames.push(next);
+    }
+
+    return {
+      N,
+      G,
+      STEPS,
+      A,
+      energy,
+      pts,
+      scatterHotspot,
+      scatterUniform,
+      frames
+    };
+  }
+
+  const sim = buildSimulation();
+  const viz = {
+    stage: "attention",
+    activeParticle: 0,
+    scatterMode: "hotspot",
+    selectedCell: [4, 5],
+    stencilStep: 0,
+    stencilCell: [0, 5],
+    playing: false,
+    timer: null
+  };
+
+  function mixRgb(a, b, t) {
+    const r = Math.round(a[0] + (b[0] - a[0]) * t);
+    const g = Math.round(a[1] + (b[1] - a[1]) * t);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+    return `rgb(${r},${g},${bl})`;
+  }
+
+  function heatColor(val) {
+    const t = Math.max(0, Math.min(1, (val + 0.6) / 6.2));
+    if (t < 0.35) {
+      const u = t / 0.35;
+      return mixRgb([248, 247, 244], [212, 229, 246], u);
+    }
+    if (t < 0.72) {
+      const u = (t - 0.35) / 0.37;
+      return mixRgb([212, 229, 246], [59, 130, 246], u);
+    }
+    const u = (t - 0.72) / 0.28;
+    return mixRgb([59, 130, 246], [214, 81, 54], u);
+  }
+
+  function getGridGeom(w, h) {
+    const size = Math.min(w - 72, h - 56);
+    const cell = size / sim.G;
+    const ox = (w - size) / 2;
+    const oy = (h - size) / 2 - 4;
+    return { ox, oy, size, cell };
+  }
+
+  function drawWorkload() {
+    const canvas = el.canvas;
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = 640;
+    const cssH = 440;
+    if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+      canvas.width = cssW * dpr;
+      canvas.height = cssH * dpr;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    if (viz.stage === "attention") drawAttention(ctx, cssW, cssH);
+    else if (viz.stage === "scatter") drawScatter(ctx, cssW, cssH);
+    else drawStencil(ctx, cssW, cssH);
+  }
+
+  function drawAttention(ctx, w, h) {
+    const active = viz.activeParticle;
+    const weights = sim.A[active];
+    const src = sim.pts[active];
+    const sx = src.nx * w;
+    const sy = src.ny * h;
+
+    ctx.save();
+    ctx.strokeStyle = "#e7e4dd";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, h * 0.5, w * 0.37, h * 0.37, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, h * 0.5, w * 0.266, h * 0.266, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const maxW = Math.max(...weights);
+    sim.pts.forEach((pt, j) => {
+      const wj = weights[j];
+      if (wj < 0.015) return;
+      const tx = pt.nx * w;
+      const ty = pt.ny * h;
+      const norm = wj / maxW;
+      ctx.save();
+      ctx.strokeStyle =
+        norm > 0.65
+          ? `rgba(37,99,235,${0.28 + norm * 0.68})`
+          : `rgba(115,155,208,${0.16 + norm * 0.55})`;
+      ctx.lineWidth = 0.8 + norm * 3.4;
+      ctx.beginPath();
+      const mx = (sx + tx) / 2 + (w * 0.5 - (sx + tx) / 2) * 0.28;
+      const my = (sy + ty) / 2 + (h * 0.5 - (sy + ty) / 2) * 0.28;
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(mx, my, tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    sim.pts.forEach((pt, i) => {
+      const px = pt.nx * w;
+      const py = pt.ny * h;
+      const isSel = i === active;
+      const r = isSel ? 12 : 5.5 + Math.min(4.5, sim.energy[i] * 1.4);
+
+      if (isSel) {
+        ctx.beginPath();
+        ctx.arc(px, py, r + 6, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(37, 99, 235, 0.14)";
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? "#2563eb" : weights[i] / maxW > 0.45 ? "#8fbbe8" : "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = isSel ? 2 : 1.3;
+      ctx.strokeStyle = isSel ? "#1d4ed8" : "#57534e";
+      ctx.stroke();
+
+      ctx.fillStyle = isSel ? "#ffffff" : "#57534e";
+      ctx.font = `${isSel ? "600 10px" : "500 9px"} "JetBrains Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(i), px, py + 0.5);
+    });
+
+    el.attnPid.textContent = `#${active}`;
+    el.attnMax.textContent = maxW.toFixed(2);
+    el.attnEnergy.textContent = sim.energy[active].toFixed(2);
+    const top5 = weights
+      .map((val, j) => ({ j, val }))
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 5);
+    const frag = document.createDocumentFragment();
+    top5.forEach(({ j, val }) => {
+      const row = elNode("div", "mini-bar");
+      row.append(elNode("span", "", `p${j}`));
+      const track = elNode("span", "mini-bar__track");
+      const fill = document.createElement("i");
+      fill.style.width = `${((val / maxW) * 100).toFixed(1)}%`;
+      track.append(fill);
+      row.append(track, elNode("span", "", val.toFixed(2)));
+      frag.appendChild(row);
+    });
+    el.attnBars.replaceChildren(frag);
+    el.vizHud.textContent = `A[${active}, ·] = softmax(S[${active}, ·]) · ΣA = 1.00 · E[${active}] = ${sim.energy[active].toFixed(3)}`;
+  }
+
+  function drawScatter(ctx, w, h) {
+    const data = viz.scatterMode === "hotspot" ? sim.scatterHotspot : sim.scatterUniform;
+    const { ox, oy, cell } = getGridGeom(w, h);
+
+    for (let r = 0; r < sim.G; r += 1) {
+      for (let c = 0; c < sim.G; c += 1) {
+        const key = `${r},${c}`;
+        const hits = data.buckets.get(key) || [];
+        const x = ox + c * cell;
+        const y = oy + r * cell;
+        ctx.fillStyle = hits.length > 1 ? "#fdf0e6" : hits.length === 1 ? "#e6f0fb" : "#ffffff";
+        ctx.fillRect(x, y, cell, cell);
+        ctx.strokeStyle = "#e7e4dd";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, cell, cell);
+      }
+    }
+
+    data.coords.forEach(([r, c], i) => {
+      const tx = ox + (c + 0.5) * cell;
+      const ty = oy + (r + 0.5) * cell;
+      const sx = ox - 28;
+      const sy = oy + ((i + 0.5) / sim.N) * (sim.G * cell);
+      const hits = data.buckets.get(`${r},${c}`) || [];
+      const isCollision = hits.length > 1;
+      ctx.save();
+      ctx.strokeStyle = isCollision ? "rgba(214,81,54,0.34)" : "rgba(37,99,235,0.28)";
+      ctx.lineWidth = isCollision ? 1.3 : 1;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(ox - 6, (sy + ty) / 2, tx, ty);
+      ctx.stroke();
+      ctx.fillStyle = isCollision ? "#d65136" : "#2563eb";
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    let maxStack = 1;
+    let collisionCount = 0;
+    data.buckets.forEach((list, key) => {
+      const [r, c] = key.split(",").map(Number);
+      const cx = ox + (c + 0.5) * cell;
+      const cy = oy + (r + 0.5) * cell;
+      if (list.length > maxStack) maxStack = list.length;
+      if (list.length > 1) {
+        collisionCount += list.length - 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.48, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(214, 81, 54, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = "#d65136";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = "#9a2f15";
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`×${list.length}`, cx, cy + 0.5);
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#2563eb";
+        ctx.fill();
+      }
+    });
+
+    const [sr, sc] = viz.selectedCell;
+    ctx.strokeStyle = "#1c1b19";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox + sc * cell + 1, oy + sr * cell + 1, cell - 2, cell - 2);
+
+    const selHits = data.buckets.get(`${sr},${sc}`) || [];
+    const sumE = selHits.reduce((acc, idx) => acc + sim.energy[idx], 0);
+    el.scatN.textContent = String(sim.N);
+    el.scatMax.textContent = `×${maxStack}`;
+    el.scatCol.textContent = String(collisionCount);
+    el.scatReadout.textContent =
+      selHits.length > 0
+        ? `cell (${sr}, ${sc}) · ${selHits.length} writes [${selHits.map((i) => `p${i}`).join(", ")}] · +${sumE.toFixed(2)}`
+        : `cell (${sr}, ${sc}) · 0 particles deposited`;
+    el.vizHud.textContent =
+      viz.scatterMode === "hotspot"
+        ? `Hotspot mode · ${collisionCount} duplicate writes need atomicAdd / privatization`
+        : `Uniform mode · ${collisionCount} collisions across ${sim.G}×${sim.G} grid`;
+  }
+
+  function drawStencil(ctx, w, h) {
+    const frame = sim.frames[viz.stencilStep];
+    const { ox, oy, cell } = getGridGeom(w, h);
+
+    for (let r = 0; r < sim.G; r += 1) {
+      for (let c = 0; c < sim.G; c += 1) {
+        ctx.fillStyle = heatColor(frame[r][c]);
+        ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+        ctx.strokeStyle = "rgba(28,27,25,0.08)";
+        ctx.lineWidth = 0.7;
+        ctx.strokeRect(ox + c * cell, oy + r * cell, cell, cell);
+      }
+    }
+
+    const [r, c] = viz.stencilCell;
+    const up = (r - 1 + sim.G) % sim.G;
+    const dn = (r + 1) % sim.G;
+    const lt = (c - 1 + sim.G) % sim.G;
+    const rt = (c + 1) % sim.G;
+    const neighbors = [
+      { nr: up, nc: c, wrapped: r === 0 },
+      { nr: dn, nc: c, wrapped: r === sim.G - 1 },
+      { nr: r, nc: lt, wrapped: c === 0 },
+      { nr: r, nc: rt, wrapped: c === sim.G - 1 }
+    ];
+
+    const cx = ox + (c + 0.5) * cell;
+    const cy = oy + (r + 0.5) * cell;
+
+    neighbors.forEach(({ nr, nc, wrapped }) => {
+      const nx = ox + (nc + 0.5) * cell;
+      const ny = oy + (nr + 0.5) * cell;
+      ctx.save();
+      ctx.strokeStyle = wrapped ? "#d65136" : "#1c1b19";
+      ctx.lineWidth = wrapped ? 2 : 1.6;
+      if (wrapped) ctx.setLineDash([4, 3]);
+      ctx.strokeRect(ox + nc * cell + 1, oy + nr * cell + 1, cell - 2, cell - 2);
+      ctx.beginPath();
+      if (wrapped) {
+        const midX = (cx + nx) / 2 + (nr === r ? 0 : 18);
+        const midY = (cy + ny) / 2 + (nc === c ? 0 : 18);
+        ctx.moveTo(cx, cy);
+        ctx.quadraticCurveTo(midX, midY, nx, ny);
+      } else {
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(nx, ny);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    ctx.strokeStyle = "#1c1b19";
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(ox + c * cell + 1, oy + r * cell + 1, cell - 2, cell - 2);
+    ctx.fillStyle = "#1c1b19";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    const centerVal = frame[r][c];
+    const lap = frame[up][c] + frame[dn][c] + frame[r][lt] + frame[r][rt] - 4 * centerVal;
+    const hasWrap = neighbors.some((n) => n.wrapped);
+
+    el.stenRc.textContent = `(${r}, ${c})`;
+    el.stenLap.textContent = lap.toFixed(2);
+    el.stenWrap.textContent = hasWrap ? "Periodic" : "Interior";
+    el.stencilT.textContent = String(viz.stencilStep);
+    el.stencilRange.value = String(viz.stencilStep);
+    el.vizHud.textContent = `t=${viz.stencilStep} · u(${r},${c})=${centerVal.toFixed(2)} · Δ₅u=${lap.toFixed(2)}${hasWrap ? " · wraps across edge" : ""}`;
+  }
+
+  function setVizStage(stage) {
+    viz.stage = stage;
+    stopStencilPlay();
+    el.stageBtns.forEach((btn) => {
+      btn.setAttribute("aria-selected", String(btn.dataset.stage === stage));
+    });
+    el.vizPanelAttention.hidden = stage !== "attention";
+    el.vizPanelScatter.hidden = stage !== "scatter";
+    el.vizPanelStencil.hidden = stage !== "stencil";
+    drawWorkload();
+  }
+
+  function stopStencilPlay() {
+    viz.playing = false;
+    if (viz.timer) {
+      clearInterval(viz.timer);
+      viz.timer = null;
+    }
+    if (el.stencilPlay) el.stencilPlay.textContent = "Play";
+  }
+
+  function toggleStencilPlay() {
+    if (viz.playing) {
+      stopStencilPlay();
       return;
     }
-    elements.note.textContent = baseNote;
+    viz.playing = true;
+    el.stencilPlay.textContent = "Pause";
+    viz.timer = setInterval(() => {
+      viz.stencilStep = (viz.stencilStep + 1) % (sim.STEPS + 1);
+      drawWorkload();
+    }, 260);
   }
 
-  function setLoadingState() {
-    elements.tableWrap.hidden = true;
-    elements.empty.hidden = true;
-    elements.noMatch.hidden = true;
-    elements.error.hidden = true;
-    elements.status.textContent = "Loading qualified entries…";
-    elements.updated.textContent = "Awaiting leaderboard data";
-    elements.resetFilters.disabled = true;
-    elements.note.textContent = "Ranks are global. Filtering narrows the view without re-ranking entries.";
+  function handleCanvasPointer(evt) {
+    const rect = el.canvas.getBoundingClientRect();
+    const x = ((evt.clientX - rect.left) / rect.width) * 640;
+    const y = ((evt.clientY - rect.top) / rect.height) * 440;
+
+    if (viz.stage === "attention") {
+      let best = -1;
+      let bestDist = 26;
+      sim.pts.forEach((pt, i) => {
+        const d = Math.hypot(pt.nx * 640 - x, pt.ny * 440 - y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      });
+      if (best !== -1 && best !== viz.activeParticle) {
+        viz.activeParticle = best;
+        drawWorkload();
+      }
+    } else {
+      const { ox, oy, cell } = getGridGeom(640, 440);
+      const c = Math.floor((x - ox) / cell);
+      const r = Math.floor((y - oy) / cell);
+      if (r >= 0 && r < sim.G && c >= 0 && c < sim.G) {
+        if (viz.stage === "scatter") {
+          if (viz.selectedCell[0] !== r || viz.selectedCell[1] !== c) {
+            viz.selectedCell = [r, c];
+            drawWorkload();
+          }
+        } else if (viz.stencilCell[0] !== r || viz.stencilCell[1] !== c) {
+          viz.stencilCell = [r, c];
+          drawWorkload();
+        }
+      }
+    }
   }
 
-  function renderError(error) {
-    state.loading = false;
-    state.error = error;
-    elements.tableWrap.hidden = true;
-    elements.empty.hidden = true;
-    elements.noMatch.hidden = true;
-    elements.error.hidden = false;
-    elements.status.textContent = "Ledger unavailable";
-    elements.updated.textContent = "No data loaded";
-    elements.resetFilters.disabled = true;
-    elements.note.textContent = "No entries are shown until leaderboard.json loads successfully.";
-    elements.errorDetail.textContent =
-      error && error.code === "schema"
-        ? "The data file does not match the published leaderboard schema."
-        : "Check that leaderboard.json is present and reachable.";
-    console.error("Operation LegacyFlow leaderboard error:", error);
+  function initScrollSpy() {
+    const navLinks = Array.from(document.querySelectorAll("[data-nav]"));
+    const sections = navLinks.map((a) => document.getElementById(a.dataset.nav)).filter(Boolean);
+    if (!("IntersectionObserver" in window)) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (!visible.length) return;
+        const id = visible[0].target.id;
+        navLinks.forEach((a) => {
+          if (a.dataset.nav === id) a.setAttribute("aria-current", "page");
+          else a.removeAttribute("aria-current");
+        });
+      },
+      { rootMargin: "-20% 0px -55% 0px", threshold: [0.1, 0.4] }
+    );
+    sections.forEach((s) => obs.observe(s));
+  }
+
+  function cacheDom() {
+    el.statEntries = $("stat-entries");
+    el.statEntriesLabel = $("stat-entries-label");
+    el.statBest = $("stat-best");
+    el.statBestLabel = $("stat-best-label");
+    el.statSpeedup = $("stat-speedup");
+    el.statCountdown = $("stat-countdown");
+    el.statCountdownLabel = $("stat-countdown-label");
+    el.leadersEyebrow = $("leaders-eyebrow");
+    el.heroLeaders = $("hero-leaders");
+
+    el.termTabs = Array.from(document.querySelectorAll(".term-tab"));
+    el.termBody = $("term-body");
+    el.termCopy = $("term-copy");
+
+    el.viewBtns = Array.from(document.querySelectorAll("[data-view]"));
+    el.deviceBtns = Array.from(document.querySelectorAll("[data-device]"));
+    el.scaleBtns = Array.from(document.querySelectorAll("[data-scale]"));
+    el.handleFilter = $("handle-filter");
+    el.stackFilter = $("stack-filter");
+    el.showBaselines = $("show-baselines");
+    el.resetFilters = $("reset-filters");
+    el.clearNoMatch = $("clear-nomatch");
+
+    el.boardChip = $("board-chip");
+    el.updatedStatus = $("updated-status");
+    el.ledgerStatus = $("ledger-status");
+    el.ledgerError = $("ledger-error");
+    el.tableView = $("table-view");
+    el.barsView = $("bars-view");
+    el.barsScaleChip = $("bars-scale-chip");
+    el.barsList = $("bars-list");
+    el.tbody = $("leaderboard-body");
+    el.emptyFilter = $("empty-filter");
+    el.gpuTrackBars = $("gpu-track-bars");
+    el.gpuTrackCount = $("gpu-track-count");
+    el.cpuTrackBars = $("cpu-track-bars");
+    el.cpuTrackCount = $("cpu-track-count");
+
+    el.stageBtns = Array.from(document.querySelectorAll("[data-stage]"));
+    el.canvas = $("workload-canvas");
+    el.vizHud = $("viz-hud");
+    el.vizPanelAttention = $("viz-panel-attention");
+    el.vizPanelScatter = $("viz-panel-scatter");
+    el.vizPanelStencil = $("viz-panel-stencil");
+    el.attnPid = $("attn-pid");
+    el.attnMax = $("attn-max");
+    el.attnEnergy = $("attn-energy");
+    el.attnBars = $("attn-bars");
+    el.scatterBtns = Array.from(document.querySelectorAll("[data-scatter]"));
+    el.scatN = $("scat-n");
+    el.scatMax = $("scat-max");
+    el.scatCol = $("scat-col");
+    el.scatReadout = $("scat-readout");
+    el.stencilPlay = $("stencil-play");
+    el.stencilStep = $("stencil-step");
+    el.stencilReset = $("stencil-reset");
+    el.stencilRange = $("stencil-range");
+    el.stencilT = $("stencil-t");
+    el.stenRc = $("sten-rc");
+    el.stenLap = $("sten-lap");
+    el.stenWrap = $("sten-wrap");
+
+    el.hktNow = $("hkt-now");
+    el.modal = $("entry-modal");
+    el.modalContent = $("modal-content");
+  }
+
+  function bindEvents() {
+    el.termTabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.termTab = btn.dataset.term;
+        renderTerminal();
+      });
+    });
+    el.termCopy.addEventListener("click", copyTerminalCommands);
+
+    el.viewBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.view = btn.dataset.view;
+        el.viewBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderBoard();
+      });
+    });
+
+    el.deviceBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.device = btn.dataset.device;
+        el.deviceBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderBoard();
+      });
+    });
+
+    el.scaleBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.scale = btn.dataset.scale;
+        el.scaleBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderBoard();
+      });
+    });
+
+    document.querySelectorAll("[data-jump-device]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.device = btn.dataset.jumpDevice;
+        el.deviceBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.device === state.device)));
+        renderBoard();
+        $("leaderboard").scrollIntoView({ behavior: "smooth" });
+      });
+    });
+
+    el.handleFilter.addEventListener("input", () => {
+      state.query = el.handleFilter.value.trim().toLowerCase();
+      renderBoard();
+    });
+
+    el.stackFilter.addEventListener("change", () => {
+      state.stack = el.stackFilter.value;
+      renderBoard();
+    });
+
+    el.showBaselines.addEventListener("change", () => {
+      state.showBaselines = el.showBaselines.checked;
+      renderBoard();
+    });
+
+    const doReset = () => {
+      state.device = "all";
+      state.stack = "all";
+      state.query = "";
+      state.showBaselines = true;
+      el.handleFilter.value = "";
+      el.stackFilter.value = "all";
+      el.showBaselines.checked = true;
+      el.deviceBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.device === "all")));
+      renderBoard();
+    };
+    el.resetFilters.addEventListener("click", doReset);
+    el.clearNoMatch.addEventListener("click", doReset);
+
+    el.stageBtns.forEach((btn) => {
+      btn.addEventListener("click", () => setVizStage(btn.dataset.stage));
+    });
+
+    el.scatterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viz.scatterMode = btn.dataset.scatter;
+        el.scatterBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        drawWorkload();
+      });
+    });
+
+    el.stencilPlay.addEventListener("click", toggleStencilPlay);
+    el.stencilStep.addEventListener("click", () => {
+      stopStencilPlay();
+      viz.stencilStep = (viz.stencilStep + 1) % (sim.STEPS + 1);
+      drawWorkload();
+    });
+    el.stencilReset.addEventListener("click", () => {
+      stopStencilPlay();
+      viz.stencilStep = 0;
+      drawWorkload();
+    });
+    el.stencilRange.addEventListener("input", () => {
+      stopStencilPlay();
+      viz.stencilStep = Number(el.stencilRange.value);
+      drawWorkload();
+    });
+
+    el.canvas.addEventListener("mousemove", handleCanvasPointer);
+    el.canvas.addEventListener("click", handleCanvasPointer);
+
+    el.modal.addEventListener("click", (evt) => {
+      if (evt.target === el.modal) el.modal.close();
+    });
+  }
+
+  async function loadLeaderboard() {
+    try {
+      const res = await fetch(new URL("leaderboard.json", window.location.href), { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const norm = normalizePayload(data);
+      state.entries = norm.entries;
+      state.updated = norm.updated;
+      state.loadError = false;
+    } catch (err) {
+      state.loadError = true;
+      console.error("Failed to load leaderboard.json:", err);
+    }
+    el.ledgerError.hidden = !state.loadError;
+    populateStacks();
+    renderHero();
+    renderBoard();
+  }
+
+  function init() {
+    cacheDom();
+    bindEvents();
+    renderTerminal();
+    updateCountdownAndSchedule();
+    populateStacks();
+    renderHero();
+    renderBoard();
+    drawWorkload();
+    initScrollSpy();
+    loadLeaderboard();
   }
 
   if (document.readyState === "loading") {
