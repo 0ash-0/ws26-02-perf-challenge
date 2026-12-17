@@ -79,7 +79,7 @@ ssh asc-lab
 
 | 節點 | 規格 | 用途 |
 | --- | --- | --- |
-| `slurm-head` | 4 vCPU，無 GPU | SSH 登入、編輯檔案（`nano`）、執行 Slurm 指令（`sinfo`、`squeue`、`srun`、`sbatch`、`scancel`）。**無 `git`。** |
+| `slurm-head` | 4 vCPU，無 GPU | SSH 登入、編輯檔案（`vim`、`nano`）、`git`/`tmux`、執行 Slurm 指令（`sinfo`、`squeue`、`srun`、`sbatch`、`scancel`） |
 | `slurm-cn01` | 12 vCPU、24 GB RAM、2× Tesla V100-PCIE-32GB | 計算節點，用於互動式與批次 GPU 作業 |
 | `slurm-cn02` | 12 vCPU、24 GB RAM、2× Tesla V100-SXM2-32GB | 計算節點，用於互動式與批次 GPU 作業 |
 
@@ -102,17 +102,19 @@ cd ~/ws26-02-perf-challenge
 
 之後請勿重複執行 `cp -R`，以免覆蓋自己的修改。
 
-- 請直接修改專案根目錄下的 `solution.py`（`~/ws26-02-perf-challenge/solution.py`）。
-- 可在 `slurm-head` 用 `nano solution.py` 直接編輯，或在本機編輯後用 `scp` 傳檔（注意：`scp` 的連接埠參數是大寫 `-P`，`ssh` 才是小寫 `-p`）：
+在 `slurm-head` 可用 `nano solution.py` 直接編輯。如想使用自己的編輯器，請在**自己的電腦**進入工作目錄，再執行 `rsync`。前面是來源，最後是目的地。可先用 `-avn` 預覽，再用 `-av` 實際傳送。
 
 ```bash
-# 使用 asc-lab 別名（從集群下載到本機，或從本機上傳到集群）
-scp asc-lab:~/ws26-02-perf-challenge/solution.py .
-scp solution.py asc-lab:~/ws26-02-perf-challenge/
-
-# 未使用別名
-scp -i ~/.ssh/id_asc_lab -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
+# 從集群下載
+rsync -av asc-lab:ws26-02-perf-challenge/solution.py .
 ```
+
+```bash
+# 在本機改好後上傳
+rsync -av solution.py asc-lab:ws26-02-perf-challenge/
+```
+
+`asc-lab:` 後面的路徑從集群家目錄開始。第 2 節設定的 SSH 別名已包含帳號、連接埠和金鑰。Windows 使用者可在 WSL 安裝 `rsync` 並在 WSL 內設定別名，或直接採用 README 的 `slurm-head` 做法。
 
 ## 5. 軟體模組與 `modules.txt`
 
@@ -127,6 +129,8 @@ scp -i ~/.ssh/id_asc_lab -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-chall
 | `uv/0.13.16` | `uv` Python 環境管理工具 |
 
 `python/3.12-sci` 與 `pytorch/2.6-cu124` 屬於同一個 Python 模組家族，載入其中一個會自動取代另一個。
+
+常用指令列、監控與建置工具（`git`、`gh`、`tmux`、`vim`、`nano`、`tree`、`htop`、`glances`、`btop`、`nvtop`、`make`、`cmake`、`ninja`、`gdb`、`strace`、`numactl`、`lstopo`、`rg`、`jq`、`rsync`、`curl`）已預裝在所有節點；編譯器與 Python 科學計算堆疊則維持由 `module` 管理，確保版本明確。
 
 ```bash
 module avail
@@ -179,18 +183,27 @@ cat "slurm-$job.out"
 
 `run_slurm.sh` **不接受任何命令列參數**；它會自動讀取專案根目錄的 `modules.txt`，若未指定則預設載入 `python/3.12-sci`。
 
-## 7. 透過 GitHub 網頁上傳繳交
+## 7. 透過 GitHub 繳交
 
-由於 `slurm-head` 沒有安裝 `git`，請先用 `scp` 將檔案複製回自己電腦，再透過 **GitHub 網頁介面**建立 Pull Request 繳交。
+首次繳交請跟著 [README 的繳交步驟](README.zh.md#繳交方式pull-request)操作。兩個目錄各有用途。
 
-在集群上只修改根目錄的 `solution.py`，並在 GitHub 的 PR 中建立單層扁平資料夾 `submissions/<github-handle>/`。資料夾內**僅上傳**以下檔案：
+- 集群上的 `~/ws26-02-perf-challenge` 用來透過 Slurm 測試程式。
+- 自己電腦或 `slurm-head` 上的 `~/asc-pr` 是 Git clone。PR 只應包含 `submissions/<github-handle>/` 內的檔案。
 
-- `submissions/<github-handle>/README.md`
-- `submissions/<github-handle>/modules.txt`（每行一個模組：`python/3.12-sci` 或 `pytorch/2.6-cu124`，可視需要加上 `gcc/13` 及／或 `cuda/12.4`）
-- `submissions/<github-handle>/solution.py`
-- 選填：`submissions/<github-handle>/build.sh` 與需要編譯的輔助原始碼
+**首次 commit 前**，在 `~/asc-pr` 執行 `git var GIT_AUTHOR_IDENT`。顯示的姓名與電郵會公開。若想保留私隱，可用 `git config --local user.name "$handle"` 設定署名，再用 `git config --local user.email "YOUR_NOREPLY_ADDRESS"` 設定電郵。請將 `YOUR_NOREPLY_ADDRESS` 換成 GitHub 電郵設定頁顯示的 no-reply 地址。
 
-檔案規格、時程與評分請見 [README.zh.md](README.zh.md)。主辦方審核 PR 後才執行程式。
+集群 SSH 金鑰用來登入 `asc-lab`。Push 到 GitHub 需另外登入。若集群上尚未設定 GitHub 登入，建議用 README 的本機 `rsync` 指令下載檔案，再從自己的電腦 push。也可透過 GitHub 網頁，將同步好的個人資料夾上傳至自己 fork 的 `submissions/`。請勿將私人金鑰或 token 存放在集群上。
+
+**想更新已提交的 PR？** 如果重新開了終端，請先將 `YourGitHubLogin` 換成自己的 GitHub 帳號，設定目錄並確認目前分支是 `submit`。
+
+```bash
+cd ~/asc-pr
+handle=YourGitHubLogin
+dest="submissions/$handle"
+git branch --show-current
+```
+
+重複 README 的第 2、3 步。`rsync` 會保留清單以外的檔案。請在 `git add` 前用 `ls "$dest"` 核對目錄，移除已不再需要的舊檔。Push 到同一分支後，GitHub 會更新原本的 PR。
 
 ## 8. 常見問題排解
 
@@ -200,7 +213,6 @@ cat "slurm-$job.out"
   - 在 macOS／Linux 若出現金鑰權限過鬆的警告，請執行 `chmod 600 ~/.ssh/<your_key>`。
   - 可用 `ssh -v asc-lab` 檢查 SSH 實際送出了哪一把金鑰。
 - **`ssh` 要求輸入密碼：** 代表 SSH 未成功比對到你的私鑰，請檢查 `User`、`IdentityFile` 與 `IdentitiesOnly yes`。
-- **`scp` 出現 `Bad port` 或連線失敗：** `scp` 必須使用大寫 `-P 2222`，或直接使用 `scp asc-lab:...`。
-- **在 `slurm-head` 執行 `git` 顯示 `command not found`：** 登入節點沒有 `git`。請用 `scp` 傳回本機後，改用 GitHub 網頁上傳。
+- **`rsync` 無法連線：** 在同一個終端執行 `ssh asc-lab`。若連線失敗，請檢查第 2 節的 SSH 別名。若自己的電腦沒有 `rsync`，可採用 README 的 `slurm-head` 做法。
 - **作業在 `squeue` 一直顯示 `PD`（排隊中）：** 可能是 GPU 正被佔用，或申請的時間／記憶體過大。一般測試請維持 `--time=00:15:00` 與 `--mem=8G`，並提醒同學用完互動終端後記得 `exit`。
 - **出現 `ModuleNotFoundError` 或 `nvcc: command not found`：** 請在 `srun` 互動終端先執行 `module load ...`，或於 `sbatch run_slurm.sh` 前將模組寫入 `modules.txt`。

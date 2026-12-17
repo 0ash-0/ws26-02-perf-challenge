@@ -79,7 +79,7 @@ On first connection, check the ED25519 host fingerprint before accepting: `SHA25
 
 | Node | Hardware | Role |
 | --- | --- | --- |
-| `slurm-head` | 4 vCPU, no GPU | SSH login, file editing (`nano`), Slurm commands (`sinfo`, `squeue`, `srun`, `sbatch`, `scancel`). **No `git`.** |
+| `slurm-head` | 4 vCPU, no GPU | SSH login, editing (`vim`, `nano`), `git`/`tmux`, Slurm commands (`sinfo`, `squeue`, `srun`, `sbatch`, `scancel`) |
 | `slurm-cn01` | 12 vCPU, 24 GB RAM, 2× Tesla V100-PCIE-32GB | Compute node for interactive and batch GPU jobs |
 | `slurm-cn02` | 12 vCPU, 24 GB RAM, 2× Tesla V100-SXM2-32GB | Compute node for interactive and batch GPU jobs |
 
@@ -102,17 +102,19 @@ cd ~/ws26-02-perf-challenge
 
 Do not run `cp -R` again later, or it can overwrite your edits.
 
-- Work on `solution.py` at the project root (`~/ws26-02-perf-challenge/solution.py`).
-- You can edit directly on `slurm-head` with `nano solution.py`, or edit on your laptop and copy files with `scp` (note: `scp` uses uppercase `-P` for the port, while `ssh` uses lowercase `-p`):
+Edit `solution.py` on `slurm-head` with `nano solution.py`. If you prefer your own editor, run `rsync` **on your laptop** from the folder where you want to work. The source comes first. The destination comes last. Use `-avn` to preview the transfer before replacing files with `-av`.
 
 ```bash
-# With the asc-lab alias (copy from cluster to laptop, or laptop to cluster)
-scp asc-lab:~/ws26-02-perf-challenge/solution.py .
-scp solution.py asc-lab:~/ws26-02-perf-challenge/
-
-# Without the alias
-scp -i ~/.ssh/id_asc_lab -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
+# Download from the cluster
+rsync -av asc-lab:ws26-02-perf-challenge/solution.py .
 ```
+
+```bash
+# Upload after editing locally
+rsync -av solution.py asc-lab:ws26-02-perf-challenge/
+```
+
+`asc-lab:` starts at your cluster home directory. The SSH alias in section 2 supplies your username, port and key. On Windows, use WSL with `rsync` and configure the alias inside WSL, or run the `slurm-head` instructions in the README.
 
 ## 5. Software modules and `modules.txt`
 
@@ -127,6 +129,8 @@ The `module` command loads automatically in SSH login shells and interactive `sr
 | `uv/0.13.16` | `uv` Python environment manager |
 
 `python/3.12-sci` and `pytorch/2.6-cu124` belong to the same Python module family, so loading one replaces the other.
+
+Common CLI, monitoring, and build utilities (`git`, `gh`, `tmux`, `vim`, `nano`, `tree`, `htop`, `glances`, `btop`, `nvtop`, `make`, `cmake`, `ninja`, `gdb`, `strace`, `numactl`, `lstopo`, `rg`, `jq`, `rsync`, `curl`) are installed system-wide on all nodes; compilers and Python stacks stay in `module` so versions remain explicit.
 
 ```bash
 module avail
@@ -181,16 +185,25 @@ cat "slurm-$job.out"
 
 ## 7. Submit on GitHub
 
-Because `slurm-head` has no `git`, copy your files back to your laptop with `scp` and open a Pull Request through the **GitHub web interface**.
+Follow [Submit a pull request](README.md#submit-a-pull-request) for the first submission. The two directories have different jobs.
 
-Keep working in `~/ws26-02-perf-challenge/solution.py` on the cluster, and create one flat `submissions/<github-handle>/` folder in your PR on GitHub only. Upload **only**:
+- `~/ws26-02-perf-challenge` on the cluster holds the code you run with Slurm.
+- `~/asc-pr` on your laptop or `slurm-head` is the Git clone. Only files under `submissions/<github-handle>/` belong in your PR.
 
-- `submissions/<github-handle>/README.md`
-- `submissions/<github-handle>/modules.txt` (`python/3.12-sci` or `pytorch/2.6-cu124`, plus optional `gcc/13` and/or `cuda/12.4`, one per line)
-- `submissions/<github-handle>/solution.py`
-- Optional: `submissions/<github-handle>/build.sh` and any helper source files you compile
+**Before your first commit**, run `git var GIT_AUTHOR_IDENT` in `~/asc-pr`. The name and email become public. To keep personal details private, set `git config --local user.name "$handle"` and use `git config --local user.email "YOUR_NOREPLY_ADDRESS"` with the actual no-reply address from your GitHub email settings.
 
-See [README.md](README.md) for file requirements, deadlines and scoring. A maintainer reviews your PR before running it.
+Your cluster SSH key signs you in to `asc-lab`. Pushing to GitHub requires separate authentication. If you haven't set that up on the cluster, use the laptop `rsync` command in the README and push from there. You can also upload the synced folder to `submissions/` in your fork through GitHub's web interface. Keep personal private keys and tokens off the cluster.
+
+**Updating an open PR?** In a new shell, replace `YourGitHubLogin` with your username and check that the current branch is `submit`.
+
+```bash
+cd ~/asc-pr
+handle=YourGitHubLogin
+dest="submissions/$handle"
+git branch --show-current
+```
+
+Repeat steps 2 and 3 in the README. `rsync` leaves other files in place, so check `ls "$dest"` for obsolete files before staging. GitHub updates the open PR when you push.
 
 ## 8. Troubleshooting
 
@@ -200,7 +213,6 @@ See [README.md](README.md) for file requirements, deadlines and scoring. A maint
   - On macOS/Linux, fix permissions if SSH warns about an unprotected key: `chmod 600 ~/.ssh/<your_key>`.
   - Run `ssh -v asc-lab` to see which key file SSH actually offered.
 - If SSH asks for an account password, stop and check `User` and `IdentityFile`. A prompt for your local key passphrase is normal.
-- **`scp` says `Bad port` or fails to connect:** Use uppercase `-P 2222` with `scp`, or simply use `scp asc-lab:...`.
-- **`git: command not found` on `slurm-head`:** `git` is not installed on the head node. Use `scp` to transfer files to your laptop and upload via GitHub's web UI.
+- **`rsync` cannot connect:** Run `ssh asc-lab` from the same terminal. If it fails, check the SSH alias in section 2. If `rsync` is missing on your laptop, use the `slurm-head` option in the README.
 - **Job stuck in `PD` (Pending) in `squeue`:** All GPUs may be busy, or you requested too much time/memory. Keep `--time=00:15:00` and `--mem=8G`, and ask classmates to `exit` unused `srun` sessions.
 - **`ModuleNotFoundError` or `nvcc: command not found`:** Load the needed module in your interactive `srun` shell, or list it in `modules.txt` for `sbatch run_slurm.sh`.

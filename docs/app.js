@@ -58,10 +58,11 @@
       { dim: "# runs all 4 public suites + 5 timed trials on V100" }
     ],
     submit: [
-      { cmd: "mkdir -p submissions/<github-handle>" },
-      { cmd: "cp solution.py modules.txt README.md submissions/<handle>/" },
-      { cmd: "gh pr create --repo hkust-asc/ws26-02-perf-challenge --fill" },
-      { dim: "# flat folder · UTF-8 · cutoff Dec 27, 00:00 HKT" }
+      { dim: "# After git add in the README submission steps" },
+      { cmd: "git -C ~/asc-pr branch --show-current" },
+      { cmd: "git -C ~/asc-pr diff --cached --name-only" },
+      { dim: "# Only your submissions/ folder should appear" },
+      { dim: "# Push the submit branch, then open a PR on GitHub" }
     ],
     hack: [
       { cmd: "python3 make_hack_example.py" },

@@ -152,14 +152,57 @@ python3 eval.py --verify-hack example_hack.npz --solution solution.py
 
 ## 繳交方式（Pull Request）
 
-由於 `slurm-head` 沒有安裝 `git`，請先用 `scp` 將檔案傳回本機（見 [CLUSTER_GUIDE.zh.md](CLUSTER_GUIDE.zh.md)），再提交一個包含**單層扁平資料夾** `submissions/<github-handle>/` 的 Pull Request，內含：
+**1. [Fork 比賽倉庫](https://github.com/hkust-asc/ws26-02-perf-challenge/fork)，再 clone 自己的 fork。** 從 `/shared` 複製的起始目錄沒有 Git 歷史。繼續在原目錄測試，另開一份 clone 專門提交 PR。
 
-- `submissions/<github-handle>/README.md`（簡述實作方法與公開測試結果）
-- `submissions/<github-handle>/modules.txt`（每行一個模組：`python/3.12-sci` 或 `pytorch/2.6-cu124`，選填 `gcc/13` 及／或 `cuda/12.4`）
-- `submissions/<github-handle>/solution.py`
-- 選填：`submissions/<github-handle>/build.sh` 與輔助原始碼
+在自己的電腦或 `slurm-head` 開啟 Bash。如果平時已能在自己的電腦 push 到 GitHub，建議沿用。將 `YourGitHubLogin` 換成你的 GitHub 帳號，大小寫須完全相同。以下設定只需做一次。
 
-請先 fork，將資料夾上傳到自己的 fork，再向 `hkust-asc:main` 開 PR。目錄名稱與 GitHub 帳號大小寫一致，最多 64 個 UTF-8 文字檔，每檔不超過 1 MiB。不要附上本名、學校電郵或集群帳號。檢查器只核對檔案結構、模組和 Python 語法。主辦方審核後才會執行程式。
+```bash
+handle=YourGitHubLogin
+git clone "https://github.com/$handle/ws26-02-perf-challenge.git" ~/asc-pr
+cd ~/asc-pr
+git switch -c submit
+dest="submissions/$handle"
+mkdir -p "$dest"
+```
+
+**2. 用 `rsync` 同步測試過的檔案。** 留在同一個終端，按所在位置**二選一**執行。可先用 `-avn` 預覽，再用 `-av` 實際同步。
+
+```bash
+# 在自己的電腦，使用 asc-lab SSH 別名
+rsync -av asc-lab:ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
+```
+
+```bash
+# 在 slurm-head
+rsync -av ~/ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
+```
+
+在自己的提交目錄**新寫一份** `README.md`，簡述你改了甚麼，並列出公開測試結果。如需編譯，將用到的檔案加入同步清單，例如 `{solution.py,modules.txt,build.sh,kernel.cu}`。只同步指定檔案，便可保留自己寫的報告。
+
+```bash
+nano "$dest/README.md"
+git add -- "$dest"
+git diff --cached --name-only
+```
+
+**3. 核對檔案清單後 push。** 所有檔案都必須直接放在你的提交目錄內。例如 `AdaHPC` 的純 Python 方案應只列出以下三個檔案。
+
+```text
+submissions/AdaHPC/README.md
+submissions/AdaHPC/modules.txt
+submissions/AdaHPC/solution.py
+```
+
+`modules.txt` 每行一個模組。`python/3.12-sci` 和 `pytorch/2.6-cu124` 二選一，可另加 `gcc/13`、`cuda/12.4` 或兩者。最多 64 個 UTF-8 文字檔，每檔不超過 1 MiB。請勿加入二進位檔、日誌、本名、學校電郵或集群帳號。Commit 前先確認 [Git 身分與登入方式](CLUSTER_GUIDE.zh.md#7-透過-github-繳交)。
+
+```bash
+git commit -m "Submit LegacyFlow solution"
+git push -u origin submit
+```
+
+**4. 建立 PR。** 從自己 fork 的 `submit` 分支向 `hkust-asc/ws26-02-perf-challenge` 的 `main` 分支開 PR。核對變更後，按 **Create pull request** 才算完成繳交。之後如要更新同一個 PR，請[重新同步並 push 到同一分支](CLUSTER_GUIDE.zh.md#7-透過-github-繳交)。
+
+自動檢查只核對目錄、`modules.txt` 和 Python 的 `solve` 定義。即使顯示綠剔，也未驗證答案或速度。主辦方審核程式後才會評測。
 
 ## 賽程時程（HKT）與組隊
 

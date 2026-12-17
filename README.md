@@ -156,14 +156,57 @@ Exit codes: `0` means the counterexample broke the target, `1` means the target 
 
 ## Submit a pull request
 
-Because `slurm-head` has no `git`, copy your files to your laptop with `scp` (see [CLUSTER_GUIDE.md](CLUSTER_GUIDE.md)) and submit a Pull Request with **one flat folder** `submissions/<github-handle>/` containing:
+**1. [Fork this repository](https://github.com/hkust-asc/ws26-02-perf-challenge/fork) and clone your fork.** The starter you copied from `/shared` has no Git history. Keep testing there and use a separate clone for your PR.
 
-- `submissions/<github-handle>/README.md` (brief summary of your approach and public results)
-- `submissions/<github-handle>/modules.txt` (one module per line: `python/3.12-sci` or `pytorch/2.6-cu124`, plus optional `gcc/13` and/or `cuda/12.4`)
-- `submissions/<github-handle>/solution.py`
-- Optional: `submissions/<github-handle>/build.sh` and helper source files
+Use Bash on your laptop or `slurm-head`. If you already push to GitHub from your laptop, use it here too. Replace `YourGitHubLogin` with your exact GitHub username, including capitalization. Run this setup once.
 
-Match the case of your GitHub handle. Use UTF-8 text files up to 1 MiB each, at most 64 files. Fork the repository, upload the folder to your fork, then open a PR against `hkust-asc:main`. Keep your name, HKUST email and cluster username out of the PR. The submission checker checks file layout, modules and Python syntax. It does not run your code. A maintainer reviews the PR before grading.
+```bash
+handle=YourGitHubLogin
+git clone "https://github.com/$handle/ws26-02-perf-challenge.git" ~/asc-pr
+cd ~/asc-pr
+git switch -c submit
+dest="submissions/$handle"
+mkdir -p "$dest"
+```
+
+**2. Sync your tested files with `rsync`.** In the same shell, run **one** of these commands. Use `-avn` to preview changes before running with `-av`.
+
+```bash
+# On your laptop, using the asc-lab SSH alias
+rsync -av asc-lab:ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
+```
+
+```bash
+# On slurm-head
+rsync -av ~/ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
+```
+
+Write a **new** `README.md` in your folder. Describe what you changed and report your public test results. If you compile native code, add the files you need to the list, e.g. `{solution.py,modules.txt,build.sh,kernel.cu}`. Syncing only named files keeps your write-up intact.
+
+```bash
+nano "$dest/README.md"
+git add -- "$dest"
+git diff --cached --name-only
+```
+
+**3. Check the file list and push.** Every path must be directly inside your folder. For example, a Python-only submission by `AdaHPC` should show exactly these files.
+
+```text
+submissions/AdaHPC/README.md
+submissions/AdaHPC/modules.txt
+submissions/AdaHPC/solution.py
+```
+
+In `modules.txt`, list one Python stack (`python/3.12-sci` or `pytorch/2.6-cu124`) and optionally `gcc/13` or `cuda/12.4` or both, one per line. Use at most 64 UTF-8 text files, each at most 1 MiB. Leave out binaries, logs, your name, HKUST email and cluster username. Check your [Git identity and sign-in options](CLUSTER_GUIDE.md#7-submit-on-github) before committing.
+
+```bash
+git commit -m "Submit LegacyFlow solution"
+git push -u origin submit
+```
+
+**4. Open the PR** from your fork’s `submit` branch into `hkust-asc/ws26-02-perf-challenge` → `main`. Review the diff, then click **Create pull request**. Pushing alone does not enter the challenge. To update an open PR, [sync and push to the same branch](CLUSTER_GUIDE.md#7-submit-on-github).
+
+The automated check validates the folder, `modules.txt` and the Python `solve` definition. A green check says nothing about accuracy or speed. A maintainer reviews your code before grading.
 
 ## Schedule and team matching
 
