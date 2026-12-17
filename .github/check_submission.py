@@ -28,47 +28,21 @@ def check(folder):
 
 
 def check_modules(path):
-    python = {"python/3.12-sci", "pytorch/2.6-cu124"}
-    allowed = python | {"gcc/13", "cuda/12.4"}
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not lines:
+    pattern = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*(?:/[A-Za-z0-9][A-Za-z0-9._+-]*)*")
+    modules = []
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        name = raw.strip()
+        if not name or name.startswith("#"):
+            continue
+        if not pattern.fullmatch(name) or ".." in name:
+            raise SystemExit(
+                f"Invalid module name {name!r} in modules.txt (line {line_no}). "
+                "List one Lmod module name per line (for example: pytorch/2.6-cu124)."
+            )
+        modules.append(name)
+    if not modules:
         raise SystemExit(
-            "modules.txt is empty. List one Python stack (python/3.12-sci or pytorch/2.6-cu124), "
-            "plus optional gcc/13 and/or cuda/12.4, one module per line."
-        )
-    seen = set()
-    chosen_python = []
-    for line_no, name in enumerate(lines, start=1):
-        if not name.strip():
-            raise SystemExit(
-                f"modules.txt line {line_no} is blank. Remove empty lines and list one module per line."
-            )
-        if name != name.strip():
-            raise SystemExit(
-                f"modules.txt line {line_no} has extra spaces around {name!r}. "
-                "Remove leading/trailing whitespace."
-            )
-        if name not in allowed:
-            raise SystemExit(
-                f"Unsupported module {name!r} in modules.txt (line {line_no}). "
-                "Allowed: python/3.12-sci or pytorch/2.6-cu124 (choose one), plus optional gcc/13 and/or cuda/12.4."
-            )
-        if name in seen:
-            raise SystemExit(
-                f"Duplicate module {name!r} in modules.txt (line {line_no}). List each module only once."
-            )
-        seen.add(name)
-        if name in python:
-            chosen_python.append(name)
-    if not chosen_python:
-        raise SystemExit(
-            "modules.txt is missing a Python stack. Add either python/3.12-sci or pytorch/2.6-cu124."
-        )
-    if len(chosen_python) > 1:
-        conflict = " and ".join(chosen_python)
-        raise SystemExit(
-            f"modules.txt lists conflicting Python stacks ({conflict}). "
-            "Keep only one: remove python/3.12-sci if you use PyTorch, or remove pytorch/2.6-cu124."
+            "modules.txt must list at least one module name (one per line; check `module avail` on the cluster)."
         )
 
 

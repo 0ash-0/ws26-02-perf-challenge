@@ -15,56 +15,18 @@ if [ -f "/shared/modules/init.sh" ]; then
   source /shared/modules/init.sh
 fi
 
-modules=()
-if [[ -e modules.txt ]]; then
-  python_modules=()
-  declare -A seen_modules=()
-  line_no=0
-  while IFS= read -r raw || [[ -n $raw ]]; do
-    line_no=$((line_no + 1))
-    name=${raw%$'\r'}
-    if [[ -z "${name//[[:space:]]/}" ]]; then
-      echo "ERROR: modules.txt line $line_no is blank. Remove empty lines and list one module per line." >&2
-      exit 1
-    fi
-    if [[ "$name" != "${name#"${name%%[![:space:]]*}"}" || "$name" != "${name%"${name##*[![:space:]]}"}" ]]; then
-      echo "ERROR: modules.txt line $line_no has extra spaces around '$name'. Remove leading/trailing whitespace." >&2
-      exit 1
-    fi
-    case "$name" in
-      python/3.12-sci|pytorch/2.6-cu124)
-        python_modules+=("$name")
-        ;;
-      gcc/13|cuda/12.4)
-        ;;
-      *)
-        echo "ERROR: Unsupported module '$name' in modules.txt (line $line_no). Allowed: python/3.12-sci or pytorch/2.6-cu124 (choose one), plus optional gcc/13 and/or cuda/12.4." >&2
-        exit 1
-        ;;
-    esac
-    if [[ -n "${seen_modules[$name]:-}" ]]; then
-      echo "ERROR: Duplicate module '$name' in modules.txt (line $line_no). List each module only once." >&2
-      exit 1
-    fi
-    seen_modules[$name]=1
-    modules+=("$name")
-  done < modules.txt
-  if (( ${#python_modules[@]} == 0 )); then
-    echo "ERROR: modules.txt is missing a Python stack. Add either python/3.12-sci or pytorch/2.6-cu124." >&2
-    exit 1
-  fi
-  if (( ${#python_modules[@]} > 1 )); then
-    echo "ERROR: modules.txt lists conflicting Python stacks (${python_modules[0]} and ${python_modules[1]}). Keep only one: remove python/3.12-sci if you use PyTorch, or remove pytorch/2.6-cu124." >&2
-    exit 1
-  fi
-else
-  modules=(python/3.12-sci)
-fi
-
 module purge
-for name in "${modules[@]}"; do
-  module load "$name"
-done
+if [[ -e modules.txt ]]; then
+  while IFS= read -r raw || [[ -n $raw ]]; do
+    name=${raw%$'\r'}
+    name="${name#"${name%%[![:space:]]*}"}"
+    name="${name%"${name##*[![:space:]]}"}"
+    [[ -z $name || $name == \#* ]] && continue
+    module load "$name"
+  done < modules.txt
+else
+  module load python/3.12-sci
+fi
 module list
 threads="${SLURM_CPUS_PER_TASK:-4}"
 export OMP_NUM_THREADS="$threads" OPENBLAS_NUM_THREADS="$threads" MKL_NUM_THREADS="$threads"
