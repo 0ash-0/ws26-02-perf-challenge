@@ -1,6 +1,6 @@
 # HKUST ASC 集群與 Slurm 指南（繁體中文）
 
-英文版：[CLUSTER_GUIDE.md](CLUSTER_GUIDE.md)
+[挑戰賽 README](README.zh.md) · [English](CLUSTER_GUIDE.md)
 
 本指南說明如何註冊 SSH 金鑰、登入 `asc-hpc` 集群、使用 Slurm 提交作業，以及上傳最終作品。
 
@@ -29,28 +29,24 @@ cat ~/.ssh/id_asc_lab.pub
 Get-Content "$env:USERPROFILE\.ssh\id_asc_lab.pub"
 ```
 
-### 步驟 2：私下寄信給主辦同學
+### 步驟 2：登入並驗證身份
 
-請使用你的 **HKUST 學生電郵**，寄信至 `hkustascteam@gmail.com`，信中附上：
+開啟[集群註冊網站](https://asc.nooobkevin.fyi/)，使用稍後提交 PR 的 GitHub 帳號登入。若 GitHub 已驗證你的 `@connect.ust.hk` 或 `@ust.hk` 電郵，可直接跳到步驟 3。
 
-1. 你的全名
-2. 你的 GitHub 帳號名稱（handle）
-3. 你選定的**那一行** `ssh-ed25519 ...` `.pub` 公鑰
+否則，請填寫 HKUST 電郵，並在 10 分鐘內回到註冊網站輸入六位數驗證碼。收不到信時，到 **Junk Email** 或 **Spam** 搜尋 `[HKUST ASC]`。你也可以選用 ASC WhatsApp 群內的邀請碼。請勿公開任何驗證碼或邀請碼。
 
-### 步驟 3：完成 GitHub 帳號驗證
+### 步驟 3：登記公鑰
 
-1. 主辦單位會將一組一次性驗證碼寄回你的 HKUST 學生電郵。
-2. 使用上述同一個 GitHub 帳號，在 [https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1](https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1) 留言，內容**只填寫該驗證碼**（不要附上姓名、電郵或任何個人資料）。
-3. 核對無誤後，主辦單位會私下回信告知帳號（以下記為 `ascXX`）與連線資訊。
+確認全名，貼上步驟 1 的 `ssh-ed25519` 公鑰，按 **Create my cluster account**。頁面顯示 **Active** 後，請將下文的 `ascXX` 換成獲分配的帳號。若開帳失敗，請把頁面上的參考編號交給主辦同學。
 
 ## 2. 設定 SSH 別名（`asc-lab`）並登入
 
 集群登入主機為 `slurm.nooobkevin.fyi`，連接埠為 `2222`。
 
-直接連線指令：
+若在步驟 1 建立了 `id_asc_lab`，可在自己的電腦執行以下指令。記得替換帳號，若沿用已有的金鑰，也請換成對應的私鑰路徑。
 
 ```bash
-ssh -p 2222 ascXX@slurm.nooobkevin.fyi
+ssh -i ~/.ssh/id_asc_lab -p 2222 ascXX@slurm.nooobkevin.fyi
 ```
 
 OpenSSH 會嘗試標準檔名和 SSH agent 裡的金鑰，不會遍查自訂檔名。可用 `-i` 指定，或依照下方設定 `IdentityFile`。`asc-lab` 別名不影響 Git 連接 `github.com`。
@@ -76,6 +72,8 @@ ssh asc-lab
 ```
 
 首次連線請核對 ED25519 主機指紋 `SHA256:e55RGMlf+agiQ8UtfynB1kL9OVhsWQ5oxx33xaMV1OQ`。若不符請停止連線並聯絡主辦方。
+
+**已登入 `slurm-head`？** 回到 [README 的集群快速開始](README.zh.md#集群快速開始)，複製起始檔案並執行示範。需要查閱個別指令或排解問題時，可繼續往下看。
 
 ## 3. 集群架構與使用規範
 
@@ -113,7 +111,7 @@ scp asc-lab:~/ws26-02-perf-challenge/solution.py .
 scp solution.py asc-lab:~/ws26-02-perf-challenge/
 
 # 未使用別名
-scp -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
+scp -i ~/.ssh/id_asc_lab -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
 ```
 
 ## 5. 軟體模組與 `modules.txt`
@@ -198,7 +196,7 @@ cat "slurm-$job.out"
 
 - **`ssh` 顯示 `Permission denied (publickey)`：**
   - 確認 `User` 為分配到的 `ascXX` 帳號，且 `Port` 為 `2222`。
-  - 確認 `IdentityFile` 指向的是與寄出 `.pub` 相符的**私鑰**（沒有 `.pub` 副檔名），並已設定 `IdentitiesOnly yes`。
+  - 確認 `IdentityFile` 指向的是與註冊網站上登記的公鑰相符的**私鑰**（沒有 `.pub` 副檔名），並已設定 `IdentitiesOnly yes`。
   - 在 macOS／Linux 若出現金鑰權限過鬆的警告，請執行 `chmod 600 ~/.ssh/<your_key>`。
   - 可用 `ssh -v asc-lab` 檢查 SSH 實際送出了哪一把金鑰。
 - **`ssh` 要求輸入密碼：** 代表 SSH 未成功比對到你的私鑰，請檢查 `User`、`IdentityFile` 與 `IdentitiesOnly yes`。

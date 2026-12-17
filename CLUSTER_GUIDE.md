@@ -1,6 +1,6 @@
 # HKUST ASC Cluster & Slurm Guide
 
-Traditional Chinese: [CLUSTER_GUIDE.zh.md](CLUSTER_GUIDE.zh.md)
+[Challenge README](README.md) · [繁體中文](CLUSTER_GUIDE.zh.md)
 
 A quick guide to registering your SSH key, logging in to `asc-hpc`, running jobs with Slurm, and uploading your solution.
 
@@ -29,28 +29,24 @@ cat ~/.ssh/id_asc_lab.pub
 Get-Content "$env:USERPROFILE\.ssh\id_asc_lab.pub"
 ```
 
-### Step 2: Email the organizer privately
+### Step 2. Sign in and verify your identity
 
-From your **HKUST institutional student email**, send an email to `hkustascteam@gmail.com` with:
+Open the [Cluster Access portal](https://asc.nooobkevin.fyi/) and sign in with the GitHub account you’ll use for your pull request. If GitHub has already verified your `@connect.ust.hk` or `@ust.hk` address, skip to step 3.
 
-1. Your full name
-2. Your GitHub handle
-3. Your **one** chosen `ssh-ed25519 ...` `.pub` line
+Otherwise, enter your HKUST email and type the six-digit code into the portal within 10 minutes. Check **Junk Email** or **Spam** for `[HKUST ASC]`. You can also use the invite code from the ASC WhatsApp group. Keep both codes private.
 
-### Step 3: Complete the GitHub challenge
+### Step 3. Register your public key
 
-1. The organizer will email a one-time challenge code back to your HKUST student email.
-2. Using that exact GitHub handle, post a comment on [https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1](https://github.com/hkust-asc/ws26-02-perf-challenge/issues/1) containing **only** the challenge code (no name, email, or extra personal text).
-3. The organizer will email your assigned username, written as `ascXX` below, and connection details.
+Check your full name, paste the `ssh-ed25519` line from step 1 and select **Create my cluster account**. When the portal shows **Active**, use the assigned username wherever this guide says `ascXX`. If setup fails, send the reference number to an organizer.
 
 ## 2. Configure SSH (`asc-lab`) and log in
 
 The cluster login host is `slurm.nooobkevin.fyi` on port `2222`.
 
-Direct login command:
+If you created `id_asc_lab` in step 1, try this on your laptop. Substitute your username and the matching private key path if you reused a key.
 
 ```bash
-ssh -p 2222 ascXX@slurm.nooobkevin.fyi
+ssh -i ~/.ssh/id_asc_lab -p 2222 ascXX@slurm.nooobkevin.fyi
 ```
 
 OpenSSH tries standard filenames such as `id_ed25519` and can use keys in your SSH agent. It does not scan for custom filenames. Use `-i` or configure `IdentityFile` below. This alias does not change Git over SSH to `github.com`.
@@ -76,6 +72,8 @@ ssh asc-lab
 ```
 
 On first connection, check the ED25519 host fingerprint before accepting: `SHA256:e55RGMlf+agiQ8UtfynB1kL9OVhsWQ5oxx33xaMV1OQ`. Stop and ask the organizer if it differs.
+
+**Logged in to `slurm-head`?** Return to [Your first Slurm job in the README](README.md#your-first-slurm-job) to copy the starter and run the demo. The rest of this guide covers individual commands and troubleshooting.
 
 ## 3. Cluster layout and rules
 
@@ -113,7 +111,7 @@ scp asc-lab:~/ws26-02-perf-challenge/solution.py .
 scp solution.py asc-lab:~/ws26-02-perf-challenge/
 
 # Without the alias
-scp -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
+scp -i ~/.ssh/id_asc_lab -P 2222 ascXX@slurm.nooobkevin.fyi:~/ws26-02-perf-challenge/solution.py .
 ```
 
 ## 5. Software modules and `modules.txt`
@@ -198,7 +196,7 @@ See [README.md](README.md) for file requirements, deadlines and scoring. A maint
 
 - **`Permission denied (publickey)` when running `ssh`:**
   - Check that `User` matches your assigned `ascXX` account and `Port` is `2222`.
-  - Make sure `IdentityFile` points to your **private** key (no `.pub` extension) that matches the `.pub` line you emailed, and that `IdentitiesOnly yes` is set.
+  - Make sure `IdentityFile` points to the **private** key (no `.pub` extension) matching the public key you registered in the portal, and that `IdentitiesOnly yes` is set.
   - On macOS/Linux, fix permissions if SSH warns about an unprotected key: `chmod 600 ~/.ssh/<your_key>`.
   - Run `ssh -v asc-lab` to see which key file SSH actually offered.
 - If SSH asks for an account password, stop and check `User` and `IdentityFile`. A prompt for your local key passphrase is normal.

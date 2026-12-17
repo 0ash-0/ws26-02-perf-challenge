@@ -45,13 +45,14 @@
 
   const TERMINAL_SNIPPETS = {
     demo: [
-      { cmd: "ssh asc-lab" },
-      { cmd: "srun -p gpu --gpus-per-node=1 --pty bash" },
+      { dim: "# On slurm-head after copying the starter (see README)" },
+      { cmd: "cd ~/ws26-02-perf-challenge" },
+      { cmd: "srun -p gpu --gpus-per-node=1 --time=00:15:00 --pty bash" },
       { cmd: "module load python/3.12-sci && python3 eval.py --suite demo" },
       { dim: "# smoke PASS · public_small PASS" }
     ],
     batch: [
-      { cmd: "cp -R /shared/ws26-02-perf-challenge ~ && cd ~/ws26-02-perf-challenge" },
+      { cmd: "cd ~/ws26-02-perf-challenge" },
       { cmd: "job=$(sbatch --parsable run_slurm.sh)" },
       { cmd: "squeue -j \"$job\" && cat \"slurm-$job.out\"" },
       { dim: "# runs all 4 public suites + 5 timed trials on V100" }

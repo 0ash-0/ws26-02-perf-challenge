@@ -1,8 +1,14 @@
 # Operation LegacyFlow（中文參考版）
 
-[英文主文件](README.md) · [排行榜](https://hkust-asc.github.io/ws26-02-perf-challenge/) · [申請帳號與 SSH 設定](CLUSTER_GUIDE.zh.md)
+[英文主文件](README.md) · [排行榜](https://hkust-asc.github.io/ws26-02-perf-challenge/)
 
 請改寫 `solution.py` 的 `solve`，在兩個輸出均符合誤差要求下，盡量縮短 `legacy_sim.py` 的執行時間。這是 HKUST ASC27 的個人挑戰。想參賽的同學，包括已組隊者，都要在 **2026 年 12 月 27 日星期日香港時間 00:00 前**提交 PR。鼓勵使用 AI 和現成函式庫，但你需要能解釋自己的修改。
+
+## 從這裡開始
+
+1. **第一次使用集群？** 按照[集群指南](CLUSTER_GUIDE.zh.md)第 1、2 節申請帳號，設定 `ssh asc-lab`。
+2. **已經登入？** 跟著[集群快速開始](#集群快速開始)跑第一個 Slurm 作業。看到兩行 `PASS` 後，再修改 `solution.py`。
+3. 先看[規則與評測環境](#規則與評測環境)，再按[繳交方式](#繳交方式pull-request)提交作品。
 
 ## 物理背景
 
@@ -36,7 +42,7 @@ def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
 
 ## 集群快速開始
 
-請先依照[集群指南](CLUSTER_GUIDE.zh.md) 申請 `ascXX` 帳號，以 `ssh asc-lab` 登入。登入節點 `slurm-head` 只用來編輯和提交作業。Slurm 負責排隊和分配資源，`srun` 在計算節點 `slurm-cn01` 或 `slurm-cn02` 開啟互動終端。只在計算節點編譯和測試。三台機器共用家目錄。
+在自己的電腦執行 `ssh asc-lab` 登入 `slurm-head`。登入節點只用來編輯和提交作業。Slurm 負責排隊和分配資源，`srun` 在計算節點 `slurm-cn01` 或 `slurm-cn02` 開啟互動終端。只在計算節點編譯和測試。三台機器共用家目錄。
 
 1. 首次複製共享起始檔案（若家目錄尚未有 `~/ws26-02-perf-challenge`）：
 

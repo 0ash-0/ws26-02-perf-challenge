@@ -185,7 +185,7 @@ code {
   font-size: 12.5px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 979px) {
   .top__inner {
     flex-wrap: wrap;
     height: auto;
@@ -210,7 +210,14 @@ code {
   }
 }
 
-@media (min-width: 761px) {
+@media (max-width: 374px) {
+  .top .tab {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+
+@media (min-width: 980px) {
   .top .btn-dark .short {
     display: none;
   }

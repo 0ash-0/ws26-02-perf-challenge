@@ -1,10 +1,16 @@
 # Operation LegacyFlow
 
-[Leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/) · [Get cluster access](CLUSTER_GUIDE.md) · [繁體中文](README.zh.md)
+[Leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/) · [繁體中文](README.zh.md)
 
 Speed up the particle simulation in `legacy_sim.py`. Replace `solve` in `solution.py`, check both outputs, then [open a pull request](#submit-a-pull-request) **before 00:00 HKT on Sunday, 27 December 2026**. We encourage AI tools and existing libraries. You must be able to explain your changes.
 
 This is an individual take-home for HKUST ASC27 training. Everyone seeking a place on a team must submit, including students who already have teammates. You do not need a winning time to join.
+
+## Start here
+
+1. **First time on the cluster?** Follow sections 1 and 2 of the [Cluster Guide](CLUSTER_GUIDE.md) to get your account and set up `ssh asc-lab`.
+2. **Already logged in?** [Run your first Slurm job](#your-first-slurm-job). Look for two `PASS` lines before editing `solution.py`.
+3. Check the [rules and scoring](#rules-and-evaluation), then [submit your solution](#submit-a-pull-request).
 
 ## Background
 
@@ -38,7 +44,7 @@ def solve(P, M, grid, coords, steps, dt) -> tuple[np.ndarray, np.ndarray]:
 
 ## Your first Slurm job
 
-Follow the [cluster guide](CLUSTER_GUIDE.md) to get an account and set up `ssh asc-lab`. You land on `slurm-head`, the login node. Edit files there. Slurm queues requests for shared hardware. `srun` opens a shell on a compute node, `slurm-cn01` or `slurm-cn02`. Only build and benchmark there. Both see the same home directory.
+Run `ssh asc-lab` on your laptop to log in to `slurm-head`. Edit files there. Slurm queues requests for shared hardware. `srun` opens a shell on a compute node, `slurm-cn01` or `slurm-cn02`. Only build and benchmark there. All three nodes share your home directory.
 
 1. Copy the shared starter once (if you do not already have `~/ws26-02-perf-challenge`):
 
