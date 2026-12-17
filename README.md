@@ -197,6 +197,19 @@ rsync -av ~/ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
 
 Write a **new** `README.md` in your folder. Describe what you changed and report your public test results. If you compile native code, add the files you need to the list, e.g. `{solution.py,modules.txt,build.sh,kernel.cu}`. Syncing only named files keeps your write-up intact.
 
+Example `submissions/<github-handle>/README.md`:
+
+```markdown
+# <github-handle> — LegacyFlow
+
+- **Stack:** `pytorch/2.6-cu124` (or `python/3.12-sci` + `cuda/12.4`)
+- **Approach:** Briefly describe the bottlenecks you found and what you changed in each stage.
+- **Public results (`v100_pcie` or `v100_sxm2`, `eval.py --suite public --trials 5`):**
+  - `smoke`, `public_small`, `public_medium`, `public_bench`: all PASS (max abs/rel error: ...)
+  - `public_bench` median wall time: X.XX ms
+- **Notes / AI usage:** Tools used (if any) and edge cases checked (e.g. `steps=0`, duplicate coordinates).
+```
+
 ```bash
 nano "$dest/README.md"
 git add -- "$dest"

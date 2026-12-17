@@ -193,6 +193,19 @@ rsync -av ~/ws26-02-perf-challenge/{solution.py,modules.txt} "$dest/"
 
 在自己的提交目錄**新寫一份** `README.md`，簡述你改了甚麼，並列出公開測試結果。如需編譯，將用到的檔案加入同步清單，例如 `{solution.py,modules.txt,build.sh,kernel.cu}`。只同步指定檔案，便可保留自己寫的報告。
 
+`submissions/<github-handle>/README.md` 內容範例：
+
+```markdown
+# <github-handle> — LegacyFlow
+
+- **使用環境：** `pytorch/2.6-cu124`（或 `python/3.12-sci` + `cuda/12.4`）
+- **優化方法：** 簡述發現的瓶頸，以及各階段做了哪些改動。
+- **公開測試結果（`v100_pcie` 或 `v100_sxm2`，`eval.py --suite public --trials 5`）：**
+  - `smoke`、`public_small`、`public_medium`、`public_bench`：全數 PASS（最大絕對／相對誤差：...）
+  - `public_bench` 中位數耗時：X.XX ms
+- **備註／AI 工具：** 如有使用 AI 工具可簡述用途，以及檢查過的邊界情況（例如 `steps=0`、重複座標）。
+```
+
 ```bash
 nano "$dest/README.md"
 git add -- "$dest"
