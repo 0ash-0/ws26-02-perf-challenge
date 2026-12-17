@@ -42,8 +42,8 @@
           <div class="eyebrow">HKUST ASC27 · WS26-02</div>
           <h1 class="display" id="hero-title">How fast can one V100 run LegacyFlow?</h1>
           <p class="hero__lede">
-            Replace the slow Python baseline with your fastest FP64 implementation in any stack.
-            Every entry runs on the same Tesla V100 PCIe under the same accuracy gate.
+            Speed up a particle simulation on one Tesla V100 PCIe.
+            Both outputs must match the FP64 reference within tolerance.
           </p>
           <div class="stats" aria-label="Live benchmark summary">
             <div class="stat">
@@ -52,12 +52,12 @@
               <span id="stat-entries-label">qualified entries</span>
             </div>
             <div class="stat">
-              <b id="stat-best">35.08 ms</b>
-              <span id="stat-best-label">GPU baseline</span>
+              <b id="stat-best">87.62 ms</b>
+              <span id="stat-best-label">fastest reference</span>
             </div>
             <div class="stat">
-              <b id="stat-speedup">67.6×</b>
-              <span id="stat-speedup-label">vs CPU baseline</span>
+              <b id="stat-speedup">506×</b>
+              <span id="stat-speedup-label">vs NumPy</span>
             </div>
             <div class="stat">
               <b id="stat-countdown">—</b>
@@ -68,7 +68,7 @@
 
         <div class="hero__right">
           <div class="eyebrow hero__right-head">
-            <span id="leaders-eyebrow">Targets to beat</span>
+            <span id="leaders-eyebrow">Reference runs</span>
             <a href="#leaderboard" class="eyebrow-link">Full board ↓</a>
           </div>
           <div class="news" id="hero-leaders" aria-live="polite">
@@ -171,7 +171,7 @@
             </span>
             <span>
               <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
-              Lower median · 3 trials
+              Median of 3 trial totals · 3 workloads each
             </span>
             <span id="updated-meta">
               <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -194,8 +194,8 @@
                 <tr>
                   <th class="rk">Rank</th>
                   <th>Submission</th>
-                  <th class="num">Median</th>
-                  <th class="num">Speedup</th>
+                  <th class="num">Median ↓</th>
+                  <th class="num">vs NumPy</th>
                   <th class="hide-sm">Device</th>
                   <th class="num hide-sm">PR</th>
                   <th class="num hide-sm">Commit</th>
@@ -218,7 +218,7 @@
             <button type="button" class="btn-line" id="clear-nomatch">Clear filters</button>
           </div>
 
-          <div class="track-cards" id="track-cards" aria-label="Track overview">
+          <div class="track-cards" id="track-cards" aria-label="Track overview" hidden>
             <section class="card track-card">
               <div class="card__head">
                 <h3 class="h2">GPU Track</h3>
@@ -226,7 +226,7 @@
               </div>
               <div class="tbars" id="gpu-track-bars"></div>
               <div class="card__foot">
-                <span id="gpu-track-count">1 baseline</span>
+                <span id="gpu-track-count"></span>
                 <button type="button" class="foot-link" data-jump-device="GPU">Filter GPU →</button>
               </div>
             </section>
@@ -238,7 +238,7 @@
               </div>
               <div class="tbars" id="cpu-track-bars"></div>
               <div class="card__foot">
-                <span id="cpu-track-count">1 baseline</span>
+                <span id="cpu-track-count"></span>
                 <button type="button" class="foot-link" data-jump-device="CPU">Filter CPU →</button>
               </div>
             </section>
@@ -405,7 +405,7 @@
 
   <footer>
     <div class="wrap footer__inner">
-      <span>Every run is measured on 1× Tesla V100 PCIe 32 GB (150 W), 4 vCPU, 8 GB RAM in FP64.</span>
+      <span>Every genuine submission qualifies for team matching, even without a ranked time.</span>
       <span class="footer__links">
         <a href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">GitHub</a> ·
         <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/CLUSTER_GUIDE.md" target="_blank" rel="noopener noreferrer">Cluster Guide</a> ·

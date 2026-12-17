@@ -6,16 +6,27 @@
   const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
   const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
-  const CPU_REF_MS = 2371.02;
-  const GPU_REF_MS = 35.08;
+  const CPU_REF_MS = 44301.50;
+  const GPU_REF_MS = 559.33;
+  const OPTIMIZED_REF_MS = 87.62;
 
   const BASELINES = [
     {
+      id: "ref-optimized",
+      isRef: true,
+      handle: "Optimized CUDA",
+      stack: "CUDA C++",
+      subtitle: "Organizer · Mixed precision",
+      device: "GPU",
+      ms: OPTIMIZED_REF_MS,
+      date: "17 Dec 2026"
+    },
+    {
       id: "ref-gpu",
       isRef: true,
-      handle: "baseline-pytorch-cuda",
+      handle: "PyTorch CUDA",
       stack: "PyTorch CUDA",
-      subtitle: "DeepSeek Flash calibration · V100 PCIe",
+      subtitle: "DeepSeek Flash · V100 PCIe",
       device: "GPU",
       ms: GPU_REF_MS,
       date: "17 Dec 2026"
@@ -23,9 +34,9 @@
     {
       id: "ref-cpu",
       isRef: true,
-      handle: "baseline-numpy-cpu",
+      handle: "NumPy",
       stack: "NumPy",
-      subtitle: "DeepSeek Flash calibration · 4 vCPU",
+      subtitle: "DeepSeek Flash · 4 vCPUs",
       device: "CPU",
       ms: CPU_REF_MS,
       date: "17 Dec 2026"
@@ -191,7 +202,7 @@
     const entries = payload.entries.map(normalizeEntry).filter(Boolean);
     entries.sort((a, b) => a.ms - b.ms || a.pr - b.pr || a.handle.localeCompare(b.handle));
     entries.forEach((entry, index) => {
-      entry.rank = index + 1;
+      entry.rank = index && entry.ms === entries[index - 1].ms ? entries[index - 1].rank : index + 1;
     });
     return { updated, entries };
   }
@@ -279,10 +290,10 @@
       el.statSpeedup.textContent = formatSpeedup(best.ms);
       el.leadersEyebrow.textContent = "Current leaders";
     } else {
-      el.statBest.textContent = `${formatMs(GPU_REF_MS)} ms`;
-      el.statBestLabel.textContent = "GPU baseline";
-      el.statSpeedup.textContent = formatSpeedup(GPU_REF_MS);
-      el.leadersEyebrow.textContent = "Targets to beat";
+      el.statBest.textContent = `${formatMs(OPTIMIZED_REF_MS)} ms`;
+      el.statBestLabel.textContent = "fastest reference";
+      el.statSpeedup.textContent = formatSpeedup(OPTIMIZED_REF_MS);
+      el.leadersEyebrow.textContent = "Reference runs";
     }
 
     const frag = document.createDocumentFragment();
@@ -313,24 +324,6 @@
         frag.appendChild(btn);
       });
     } else {
-      const openRow = elNode("a", "news__row");
-      openRow.href = `${REPO_URL}#submit-a-pull-request`;
-      openRow.target = "_blank";
-      openRow.rel = "noopener noreferrer";
-      const openBadge = makeStackBadge("open", true);
-      const openText = document.createElement("div");
-      openText.append(elNode("span", "news__title", "Claim rank #1"));
-      const openSub = elNode("span", "news__sub");
-      openSub.append(
-        elNode("span", "news__rk--open", "Open"),
-        document.createTextNode(" · Beat 35.08 ms or submit any verified run")
-      );
-      openText.append(openSub);
-      const openMetric = elNode("div", "news__metric");
-      openMetric.append(document.createTextNode("PR ↗"), elNode("small", "", "Before Dec 27"));
-      openRow.append(openBadge, openText, openMetric, elNode("span", "news__chev", "›"));
-      frag.appendChild(openRow);
-
       BASELINES.forEach((ref) => {
         const btn = elNode("button", "news__row");
         btn.type = "button";
@@ -341,8 +334,8 @@
         textWrap.append(elNode("span", "news__title", ref.handle));
         const sub = elNode("span", "news__sub");
         sub.append(
-          elNode("span", "news__rk--ref", `REF · ${ref.device}`),
-          document.createTextNode(` · ${ref.stack}`)
+          elNode("span", "news__rk--ref", ref.device),
+          document.createTextNode(` · ${ref.subtitle}`)
         );
         textWrap.append(sub);
 
@@ -396,7 +389,7 @@
       }
       return true;
     });
-    filtered.sort((a, b) => a.ms - b.ms || (a.isRef ? 1 : -1));
+    filtered.sort((left, right) => left.ms - right.ms);
     return filtered;
   }
 
@@ -411,7 +404,7 @@
     const visibleRefs = rows.filter((r) => r.isRef).length;
 
     el.boardChip.textContent =
-      totalEntries > 0 ? `${totalEntries} ranked` : "2 calibration baselines";
+      totalEntries > 0 ? `${totalEntries} ranked` : "Leaderboard";
 
     const parts = [];
     parts.push(`${visibleEntries} qualified ${visibleEntries === 1 ? "run" : "runs"}`);
@@ -446,35 +439,6 @@
 
   function renderTable(rows) {
     const frag = document.createDocumentFragment();
-
-    if (state.entries.length === 0 && !hasActiveFilters()) {
-      const tr = elNode("tr", "row-open");
-      const tdRk = elNode("td", "rk", "#1");
-      const tdImpl = document.createElement("td");
-      const impl = elNode("div", "impl");
-      impl.append(makeStackBadge("open", false));
-      const text = document.createElement("div");
-      text.append(
-        elNode("div", "impl__name", "Claim rank #1"),
-        elNode("div", "impl__sub", "Any verified FP64 run qualifies for team draft")
-      );
-      impl.append(text);
-      tdImpl.append(impl);
-
-      const tdMs = elNode("td", "num mono", "—");
-      const tdSpd = elNode("td", "num mono", "—");
-      const tdDev = elNode("td", "hide-sm");
-      tdDev.append(elNode("span", "chip chip--warn", "OPEN"));
-      const tdPr = elNode("td", "num hide-sm");
-      const link = elNode("a", "mono-link", "Submit ↗");
-      link.href = `${REPO_URL}#submit-a-pull-request`;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      tdPr.append(link);
-      const tdSha = elNode("td", "num hide-sm mono", "—");
-      tr.append(tdRk, tdImpl, tdMs, tdSpd, tdDev, tdPr, tdSha);
-      frag.appendChild(tr);
-    }
 
     rows.forEach((row) => {
       const tr = document.createElement("tr");
@@ -533,7 +497,7 @@
 
       const tdSha = elNode("td", "num hide-sm");
       if (row.isRef) {
-        tdSha.textContent = "cal";
+        tdSha.textContent = "—";
         tdSha.classList.add("muted", "mono");
       } else {
         const shaA = elNode("a", "mono-link", row.sha.slice(0, 7));
@@ -577,14 +541,13 @@
   function renderTrackCards() {
     const renderOne = (device, container, countEl) => {
       const entries = state.entries.filter((e) => e.device === device);
-      const refs = BASELINES.filter((b) => b.device === device);
+      const refs = BASELINES.filter((ref) => state.showBaselines && ref.device === device);
       const combined = [...entries, ...refs].sort((a, b) => a.ms - b.ms).slice(0, 6);
       renderBars(combined, container);
-      countEl.textContent =
-        entries.length > 0
-          ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"} + 1 REF`
-          : "1 calibration baseline";
+      const count = `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`;
+      countEl.textContent = refs.length ? `${count} + ${refs.length} REF` : count;
     };
+    $("track-cards").hidden = !state.entries.length || hasActiveFilters();
     renderOne("GPU", el.gpuTrackBars, el.gpuTrackCount);
     renderOne("CPU", el.cpuTrackBars, el.cpuTrackCount);
   }
@@ -685,9 +648,9 @@
       kpis.appendChild(box);
     };
     addKpi("Median wall time", `${formatMs(entry.ms)} ms`, true);
-    addKpi("vs CPU ref", formatSpeedup(entry.ms), false);
-    addKpi("vs GPU ref", `${(GPU_REF_MS / entry.ms).toFixed(2)}×`, false);
-    addKpi("Device", entry.device, false);
+    addKpi("vs NumPy", formatSpeedup(entry.ms), false);
+    addKpi("vs PyTorch", `${(GPU_REF_MS / entry.ms).toFixed(2)}×`, false);
+    addKpi("vs optimized CUDA", `${(OPTIMIZED_REF_MS / entry.ms).toPrecision(3)}×`, false);
     frag.appendChild(kpis);
 
     if (entry.radar) {
@@ -701,12 +664,12 @@
       const p = elNode(
         "p",
         "muted",
-        "Measured on 1× Tesla V100 PCIe 32 GB (150 W), 4 vCPU, 8 GB RAM in FP64 across 3 seeded trials. Calibration points do not occupy ranked slots."
+        "Each trial adds the times for three workloads. The median of three totals sets the score. Reference runs are unranked."
       );
       p.style.margin = "0 0 8px";
       p.style.fontSize = "13.5px";
       frag.appendChild(p);
-      const submitA = elNode("a", "btn-dark", "Beat this baseline: submit PR ↗");
+      const submitA = elNode("a", "btn-dark", "Submit a solution ↗");
       submitA.href = `${REPO_URL}#submit-a-pull-request`;
       submitA.target = "_blank";
       submitA.rel = "noopener noreferrer";

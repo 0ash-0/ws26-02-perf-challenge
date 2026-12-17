@@ -69,7 +69,9 @@ cat "slurm-$job.out"
 - 可用 NumPy、SciPy、Numba、PyTorch、BLAS、C/C++、OpenMP 或針對 Tesla V100 `sm_70` 的 CUDA。請確認程式使用指定模組就能執行，無需下載。
 - **選填編譯腳本：** 若需編譯原生程式碼，請將編譯指令寫在 `build.sh`；`eval.py` 會在匯入 `solution.py` 前自動執行它。
 - **誠信規範：** 嚴禁修改 `legacy_sim.py`、`spec.py` 或 `eval.py`，亦不得寫死輸入維度、快取輸出結果或存取評測私有路徑。
-- 正式評測使用一張 Tesla V100 PCIe 32 GB、4 vCPU 和 8 GB RAM，限時 15 分鐘。預熱後使用三組新輸入，依 `solve` 實際耗時的中位數排名，越低越好。計時包含資料傳輸和同步，不含編譯及匯入。每次結果均須通過驗證。
+- 正式評測使用一張 Tesla V100 PCIe 32 GB、4 vCPU 和 8 GB RAM，限時 15 分鐘。`solve` 計時包含資料傳輸和同步，不含編譯及匯入。
+- **計分方式。** 各組工作負載預熱後，用新輸入跑三輪。每輪將三組工作負載的實際耗時相加，涵蓋注意力計算、擴散和重複寫入同一網格。取三輪總耗時的中位數排名，越低越好。所有輸出都須通過驗證，包括預熱。
+- **參考成績。** 在正式評測中，Optimized CUDA（混合精度）為 **87.62 ms**，PyTorch CUDA 為 **559.33 ms**，NumPy 為 **44,301.50 ms**。[排行榜](https://hkust-asc.github.io/ws26-02-perf-challenge/) 以 `REF` 標示這些成績，不佔名次。公開測試規模較小，時間無法直接比較。
 
 ## 反例檢查（`--verify-hack`）
 

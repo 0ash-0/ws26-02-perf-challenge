@@ -73,7 +73,9 @@ cat "slurm-$job.out"
 - Use libraries such as NumPy, SciPy, Numba, PyTorch or BLAS, or write C, C++, OpenMP or CUDA for V100 `sm_70`. Check that your code runs with the listed modules and no downloads.
 - **Optional build hook:** If your solution compiles native code, place the build commands in `build.sh`; `eval.py` runs `build.sh` before importing `solution.py`.
 - **Integrity:** Do not modify `legacy_sim.py`, `spec.py`, or `eval.py`, hardcode input shapes, cache outputs across calls, or access private grading paths.
-- We run reviewed submissions on one Tesla V100 PCIe 32 GB, 4 vCPUs and 8 GB of RAM for up to 15 minutes. Only correct runs rank. Lower median wall time wins across three fresh trials after a separate warmup. We time `solve` including transfers and synchronization. Build and import time do not count. We check every timed output.
+- We run reviewed submissions on one Tesla V100 PCIe 32 GB, 4 vCPUs and 8 GB of RAM for up to 15 minutes. We time `solve` including transfers and synchronization. Build and import time do not count.
+- **Scoring.** After warming up each workload, we run three trials with fresh inputs. Each trial adds the wall times for three workloads covering attention, diffusion and repeated grid writes. The median of those three totals sets your score. Lower wins. Every output must pass, including warmups.
+- **Reference runs.** Optimized CUDA (mixed precision) took **87.62 ms**, PyTorch CUDA took **559.33 ms** and NumPy took **44,301.50 ms** on the official suite. The [leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/) marks these runs `REF`. They hold no rank. The smaller public tests measure a different workload.
 
 ## Counterexample check (`--verify-hack`)
 
