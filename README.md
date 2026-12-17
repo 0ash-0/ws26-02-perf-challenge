@@ -104,7 +104,7 @@ When the reference is zero, the allowed error is `1e-6`. The reported maximum ab
 
 ## Your first Slurm job
 
-Run `ssh asc-lab` on your laptop to log in to `slurm-head`. Edit files there. Slurm queues requests for shared hardware. `srun` opens a shell on a compute node, `slurm-cn01` or `slurm-cn02`. Only build and benchmark there. All three nodes share your home directory.
+Run `ssh asc-lab` on your laptop to log in to `slurm-head`. Edit files there. Slurm queues requests for shared hardware. `srun` opens a shell on a compute node, `slurm-cn01` or `slurm-cn02`. Only build and benchmark there. All three nodes share `/home/$USER` (limited shared space—keep source code small here) and `$SCRATCH` (`/scratch/$USER`, 3.6 TB—put large outputs, custom virtual environments, and profiling files here; see [CLUSTER_GUIDE.md](CLUSTER_GUIDE.md)).
 
 1. Copy the shared starter once (if you do not already have `~/ws26-02-perf-challenge`):
 
@@ -231,9 +231,17 @@ git commit -m "Submit LegacyFlow solution"
 git push -u origin submit
 ```
 
-**4. Open the PR** from your fork’s `submit` branch into `hkust-asc/ws26-02-perf-challenge` → `main`. Review the diff, then click **Create pull request**. Pushing alone does not enter the challenge. To update an open PR, [sync and push to the same branch](CLUSTER_GUIDE.md#7-submit-on-github).
+**4. Open the PR** from your fork’s `submit` branch into `hkust-asc/ws26-02-perf-challenge` → `main`. Review the diff, then click **Create pull request**. Pushing alone does not enter the challenge.
 
-The automated check validates the folder, `modules.txt` and the Python `solve` definition. A green check says nothing about accuracy or speed. A maintainer reviews your code before grading.
+### What happens after the check turns green
+
+**Keep your PR open.** Do not close or merge it yourself. The **LegacyFlow Judge** updates one comment on your PR as it moves through the layout check, organizer review, V100 grading and leaderboard publication.
+
+**Review comes before grading.** GitHub checks only the file layout, `modules.txt` syntax and the Python `solve` definition. Once an organizer reviews and approves your commit, the judge automatically runs the hidden correctness tests and official V100 benchmark, posts the results in the same comment and publishes valid scores. Organizers may use AI to assist their private review. This does not affect your public benchmark time.
+
+**Update the same PR.** Before the deadline, [sync your changes and push new commits to `submit`](CLUSTER_GUIDE.md#7-submit-on-github). Each new commit needs review before grading. The leaderboard keeps your best valid time even if a later commit fails.
+
+Valid PRs stay open throughout the challenge to preserve your optimization history. Organizers handle archiving afterwards.
 
 ## Schedule and team matching
 

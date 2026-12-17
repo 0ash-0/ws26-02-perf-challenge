@@ -83,13 +83,17 @@ On first connection, check the ED25519 host fingerprint before accepting: `SHA25
 | `slurm-cn01` | 12 vCPU, 24 GB RAM, 2× Tesla V100-PCIE-32GB | Compute node for interactive and batch GPU jobs |
 | `slurm-cn02` | 12 vCPU, 24 GB RAM, 2× Tesla V100-SXM2-32GB | Compute node for interactive and batch GPU jobs |
 
-- **Shared storage:** `/home/ascXX`, `/shared`, and `/scratch` (3.6 TB ZFS mirror) are shared across all three nodes. Edits saved on `slurm-head` appear immediately on `slurm-cn01` and `slurm-cn02`. `/tmp` is local to each node, so keep outputs in `/home/ascXX` or `/scratch`.
+- **Shared storage (use `$SCRATCH` for large files):** `/home/ascXX`, `/shared`, and `/scratch` (3.6 TB ZFS mirror) are shared across all three nodes, so edits saved on `slurm-head` appear immediately on `slurm-cn01` and `slurm-cn02`.
+  - **`/home/ascXX`** shares a small volume with `/shared` and all other students. Keep only lightweight source code, scripts, and Git repos here.
+  - **`$SCRATCH` (`/scratch/ascXX`)** is your private (`0700`) directory on the 3.6 TB ZFS mirror (`/scratch` itself is root-managed `0755`). Put large datasets, checkpoints, custom virtual environments (`venv`), heavy build artifacts, Nsight profiling reports (`.nsys-rep`, `.ncu-rep`), and large job outputs in `$SCRATCH`.
+  - Login shells export `$SCRATCH` automatically and redirect common caches (`uv`, `pip`, PyTorch, Triton, Numba, Hugging Face, CUDA) to `$SCRATCH/.cache` so `/home` does not fill up silently. Check your usage anytime with `du -sh ~ "$SCRATCH"`.
+  - `/tmp` is local to each node, so keep files you need across nodes in `/home/ascXX` or `$SCRATCH`.
 - **GPU power and timing:** Both V100 models have a 150 W power cap. PCIe and SXM2 have different memory bandwidth, so compare timings on the same GPU model (`v100_pcie:1` or `v100_sxm2:1`).
 - **Rules:**
   1. Never run `eval.py`, benchmarks, or heavy builds on `slurm-head`. Always use `srun` or `sbatch`.
   2. Maximum Slurm wall time is **48 hours**, but request **15 minutes (`--time=00:15:00`)** for normal runs so jobs start quickly and GPUs stay free for others.
   3. Type `exit` to close an interactive `srun` shell as soon as you finish testing.
-  4. Do not download large datasets/weights into `/home` or inspect other users' directories.
+  4. Keep `/home` lean: store datasets, weights, virtual environments, profiling reports, and large outputs in `$SCRATCH` (`/scratch/ascXX`), and do not inspect other users' directories.
 
 ## 4. Copy the starter files (once) and edit
 
@@ -216,3 +220,4 @@ Repeat steps 2 and 3 in the README. `rsync` leaves other files in place, so chec
 - **`rsync` cannot connect:** Run `ssh asc-lab` from the same terminal. If it fails, check the SSH alias in section 2. If `rsync` is missing on your laptop, use the `slurm-head` option in the README.
 - **Job stuck in `PD` (Pending) in `squeue`:** All GPUs may be busy, or you requested too much time/memory. Keep `--time=00:15:00` and `--mem=8G`, and ask classmates to `exit` unused `srun` sessions.
 - **`ModuleNotFoundError` or `nvcc: command not found`:** Load the needed module in your interactive `srun` shell, or list it in `modules.txt` for `sbatch run_slurm.sh`.
+- **Running low on space or `No space left on device` in `/home`:** Inspect usage with `du -sh ~/* ~/.[!.]* 2>/dev/null | sort -h`, move large files, virtual environments, or `.nsys-rep`/`.ncu-rep` profiles into `$SCRATCH` (`/scratch/$USER`), and delete obsolete outputs.

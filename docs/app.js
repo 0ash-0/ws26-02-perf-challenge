@@ -5,6 +5,11 @@
   const CUTOFF_ISO = "2026-12-27T00:00:00+08:00";
   const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
   const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+  const REGIMES = [
+    { key: "attention", label: "Attention", alias: "bench_attn" },
+    { key: "diffusion", label: "Diffusion", alias: "bench_stencil" },
+    { key: "hotspot", label: "Hotspot", alias: "bench_hotspot" }
+  ];
 
   const CPU_REF_MS = 44301.50;
   const GPU_REF_MS = 559.33;
@@ -179,6 +184,30 @@
     return Math.max(12, Math.min(100, 14 + norm * 86));
   }
 
+  function validMs(value) {
+    return Number.isFinite(value) && value > 0;
+  }
+
+  function normalizeHistory(history) {
+    if (!Array.isArray(history)) return [];
+    return history
+      .filter((run) => typeof run?.sha === "string" && SHA_RE.test(run.sha) && validMs(run.ms))
+      .map(({ sha, ms, at }) => ({
+        sha, ms, at: typeof at === "string" && Number.isFinite(Date.parse(at)) ? at : null
+      }));
+  }
+
+  function normalizeRegimes(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const regimes = {};
+    for (const { key, alias } of REGIMES) {
+      const value = raw[key] ?? raw[alias];
+      if (!validMs(value)) return null;
+      regimes[key] = value;
+    }
+    return regimes;
+  }
+
   function normalizeEntry(raw) {
     if (!raw || typeof raw !== "object") return null;
     const handle = typeof raw.handle === "string" ? raw.handle.trim() : "";
@@ -188,9 +217,11 @@
     const pr = Number(raw.pr);
     const ms = Number(raw.ms);
     if (!HANDLE_RE.test(handle) || !stack || !device || !SHA_RE.test(sha)) return null;
-    if (!Number.isInteger(pr) || pr <= 0 || !Number.isFinite(ms) || ms <= 0) return null;
+    if (!Number.isInteger(pr) || pr <= 0 || !validMs(ms)) return null;
     const radar = raw.radar && typeof raw.radar === "object" ? raw.radar : null;
-    return { isRef: false, handle, stack, device, pr, sha, ms, radar };
+    const history = normalizeHistory(raw.history);
+    const regimes = normalizeRegimes(raw.regimes);
+    return { isRef: false, handle, stack, device, pr, sha, ms, radar, history, regimes };
   }
 
   function normalizePayload(payload) {
@@ -439,6 +470,66 @@
     renderTrackCards();
   }
 
+  function commitLink(sha) {
+    const link = elNode("a", "mono-link", sha.slice(0, 7));
+    link.href = `${REPO_URL}/commit/${sha}`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function bestRun({ history, sha }) {
+    return history.reduce((best, run) =>
+      run.ms < best.ms || (run.ms === best.ms && run.sha === sha) ? run : best
+    );
+  }
+
+  function historyChart(history, best, compact) {
+    const svgNode = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+    const svg = svgNode("svg");
+    const width = compact ? 72 : 480;
+    const height = compact ? 24 : 100;
+    const pad = compact ? 4 : 8;
+    const count = history.length;
+    const first = formatMs(history[0].ms);
+    const summary = count === 1 ? `1 run: ${first} ms`
+      : `${count} runs: ${first} → ${formatMs(history[count - 1].ms)} ms`;
+    const title = svgNode("title");
+    title.textContent = `${summary} · Best ${formatMs(best.ms)} ms at ${best.sha.slice(0, 7)}`;
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", title.textContent);
+    svg.setAttribute("class", compact ? "sparkline" : "history-chart");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.append(title);
+
+    const max = history.reduce((value, run) => Math.max(value, run.ms), best.ms);
+    const points = history.map((run, index) => {
+      const position = count > 1 ? index / (count - 1) : 0.5;
+      const latency = max > best.ms ? (max - run.ms) / (max - best.ms) : 0.5;
+      return { run, cx: pad + position * (width - 2 * pad), cy: pad + latency * (height - 2 * pad) };
+    });
+    if (count > 1) {
+      const line = svgNode("polyline");
+      line.setAttribute("points", points.map(({ cx, cy }) => `${cx},${cy}`).join(" "));
+      svg.append(line);
+    }
+    points.forEach(({ run, cx, cy }) => {
+      if (compact && run !== best) return;
+      const dot = svgNode("circle");
+      dot.setAttribute("cx", cx);
+      dot.setAttribute("cy", cy);
+      dot.setAttribute("r", run === best ? (compact ? 3 : 6) : 4);
+      if (run === best) dot.setAttribute("class", "best-point");
+      if (!compact) {
+        const label = svgNode("title");
+        label.textContent = `${run.sha.slice(0, 7)} · ${formatMs(run.ms)} ms${run === best ? " · Best" : ""}`;
+        dot.append(label);
+      }
+      svg.append(dot);
+    });
+    return svg;
+  }
+
   function renderTable(rows) {
     const frag = document.createDocumentFragment();
 
@@ -462,10 +553,10 @@
       const impl = elNode("div", "impl");
       impl.append(makeStackBadge(row.stack, false));
       const text = document.createElement("div");
-      text.append(
-        elNode("div", "impl__name", row.handle),
-        elNode("div", "impl__sub", row.isRef ? row.subtitle : `${row.stack} · @${row.handle}`)
-      );
+      const name = elNode("button", "impl__name", row.handle);
+      name.type = "button";
+      name.setAttribute("aria-haspopup", "dialog");
+      text.append(name, elNode("div", "impl__sub", row.isRef ? row.subtitle : `${row.stack} · @${row.handle}`));
       impl.append(text);
       tdImpl.append(impl);
 
@@ -481,6 +572,13 @@
       tdMs.append(score);
 
       const tdSpd = elNode("td", "num mono", formatSpeedup(row.ms));
+
+      const tdHistory = elNode("td", "history-cell");
+      if (row.history?.length > 1) {
+        tdHistory.append(historyChart(row.history, bestRun(row), true));
+      } else {
+        tdHistory.textContent = row.isRef ? "—" : "1 run";
+      }
 
       const tdDev = elNode("td", "hide-sm");
       tdDev.append(elNode("span", row.device === "GPU" ? "chip chip--gpu" : "chip chip--cpu", row.device));
@@ -502,14 +600,10 @@
         tdSha.textContent = "—";
         tdSha.classList.add("muted", "mono");
       } else {
-        const shaA = elNode("a", "mono-link", row.sha.slice(0, 7));
-        shaA.href = `${REPO_URL}/commit/${row.sha}`;
-        shaA.target = "_blank";
-        shaA.rel = "noopener noreferrer";
-        tdSha.append(shaA);
+        tdSha.append(commitLink(row.sha));
       }
 
-      tr.append(tdRk, tdImpl, tdMs, tdSpd, tdDev, tdPr, tdSha);
+      tr.append(tdRk, tdImpl, tdMs, tdSpd, tdHistory, tdDev, tdPr, tdSha);
       frag.appendChild(tr);
     });
 
@@ -628,6 +722,53 @@
     return svg;
   }
 
+  function regimeSection(regimes) {
+    const section = elNode("section", "modal-section");
+    const values = elNode("dl", "regime-list");
+    REGIMES.forEach(({ key, label }) => {
+      const item = elNode("div");
+      item.append(elNode("dt", "", label), elNode("dd", "mono", `${formatMs(regimes[key])} ms`));
+      values.append(item);
+    });
+    section.append(elNode("h4", "", "Workload medians"), values);
+    return section;
+  }
+
+  function historySection(entry) {
+    const history = entry.history;
+    const best = bestRun(entry);
+    const section = elNode("section", "modal-section");
+    section.append(elNode("h4", "", "Optimization progression"), historyChart(history, best, false));
+    if (history.length > 1) {
+      section.append(elNode("p", "history-note", "Latency change vs previous run · Lower is better"));
+    }
+
+    const list = elNode("ol", "history-list");
+    history.forEach((run, index) => {
+      const item = elNode("li");
+      const commit = elNode("span");
+      commit.append(commitLink(run.sha));
+      if (run === best) commit.append(elNode("span", "history-best", "Best"));
+      const latency = elNode("span", "mono", `${formatMs(run.ms)} ms`);
+      const delta = elNode("span", "mono muted", "—");
+      if (index > 0) {
+        const change = run.ms - history[index - 1].ms;
+        delta.textContent = `${change > 0 ? "+" : ""}${formatMs(change)} ms`;
+        if (change < 0) delta.classList.add("history-gain");
+      }
+      const timestamp = elNode("time", "muted", "—");
+      if (run.at) {
+        const date = new Date(run.at);
+        timestamp.dateTime = date.toISOString();
+        timestamp.textContent = `${HKT_FMT.format(date)} HKT`;
+      }
+      item.append(commit, latency, delta, timestamp);
+      list.append(item);
+    });
+    section.append(list);
+    return section;
+  }
+
   function openEntryModal(entry) {
     const frag = document.createDocumentFragment();
 
@@ -655,6 +796,9 @@
     addKpi("vs optimized CUDA", `${(OPTIMIZED_REF_MS / entry.ms).toPrecision(3)}×`, false);
     frag.appendChild(kpis);
 
+    if (entry.regimes) frag.append(regimeSection(entry.regimes));
+    if (entry.history?.length) frag.append(historySection(entry));
+
     if (entry.radar) {
       const box = elNode("div", "radar-box");
       box.append(buildRadarSvg(entry.radar));
@@ -678,7 +822,7 @@
       actions.append(submitA);
     } else {
       const codeA = elNode("a", "btn-dark", "View submission ↗");
-      codeA.href = `${REPO_URL}/tree/main/submissions/${encodeURIComponent(entry.handle)}`;
+      codeA.href = `${REPO_URL}/tree/${entry.sha}/submissions/${encodeURIComponent(entry.handle)}`;
       codeA.target = "_blank";
       codeA.rel = "noopener noreferrer";
       const prA = elNode("a", "btn-line", `PR #${entry.pr} ↗`);

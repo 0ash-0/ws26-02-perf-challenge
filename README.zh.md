@@ -102,7 +102,7 @@ abs(got - ref) <= 1e-6 + 1e-5 * abs(ref)
 
 ## 集群快速開始
 
-在自己的電腦執行 `ssh asc-lab` 登入 `slurm-head`。登入節點只用來編輯和提交作業。Slurm 負責排隊和分配資源，`srun` 在計算節點 `slurm-cn01` 或 `slurm-cn02` 開啟互動終端。只在計算節點編譯和測試。三台機器共用家目錄。
+在自己的電腦執行 `ssh asc-lab` 登入 `slurm-head`。登入節點只用來編輯和提交作業。Slurm 負責排隊和分配資源，`srun` 在計算節點 `slurm-cn01` 或 `slurm-cn02` 開啟互動終端。只在計算節點編譯和測試。三台機器共用 `/home/$USER`（共享空間有限，只放輕量程式碼）與 `$SCRATCH`（`/scratch/$USER`，3.6 TB——大型輸出、自建虛擬環境與 profiling 報告請放這裡，詳見 [CLUSTER_GUIDE.zh.md](CLUSTER_GUIDE.zh.md)）。
 
 1. 首次複製共享起始檔案（若家目錄尚未有 `~/ws26-02-perf-challenge`）：
 
@@ -227,9 +227,17 @@ git commit -m "Submit LegacyFlow solution"
 git push -u origin submit
 ```
 
-**4. 建立 PR。** 從自己 fork 的 `submit` 分支向 `hkust-asc/ws26-02-perf-challenge` 的 `main` 分支開 PR。核對變更後，按 **Create pull request** 才算完成繳交。之後如要更新同一個 PR，請[重新同步並 push 到同一分支](CLUSTER_GUIDE.zh.md#7-透過-github-繳交)。
+**4. 建立 PR。** 從自己 fork 的 `submit` 分支向 `hkust-asc/ws26-02-perf-challenge` 的 `main` 分支開 PR。核對變更後，按 **Create pull request** 才算完成繳交。
 
-自動檢查只核對目錄、`modules.txt` 和 Python 的 `solve` 定義。即使顯示綠剔，也未驗證答案或速度。主辦方審核程式後才會評測。
+### 自動檢查通過之後
+
+**請保持 PR 開啟，勿自行關閉或合併。** 從目錄檢查、主辦方審核、V100 評測到排行榜公布成績，**LegacyFlow Judge** 都會在你的 PR 上更新同一則留言。
+
+**先審核，再評測。** GitHub 只檢查檔案結構、`modules.txt` 語法和 Python 的 `solve` 定義。主辦方審核並批准你的 commit 後，評測系統會自動執行隱藏的正確性測試和正式 V100 效能測試，在同一則留言更新結果，並將有效成績列入排行榜。主辦方可使用 AI 協助內部審核，不影響排行榜上的計時成績。
+
+**沿用同一個 PR。** 截止前如有改進，請[重新同步檔案，將新 commit 推送到 `submit` 分支](CLUSTER_GUIDE.zh.md#7-透過-github-繳交)。每個新 commit 都須重新審核才會評測。即使後續版本未通過，排行榜仍會保留你最快的有效成績。
+
+為保留優化紀錄，有效的 PR 在挑戰期間會保持開啟，結束後由主辦方統一存檔。
 
 ## 賽程時程（HKT）與組隊
 

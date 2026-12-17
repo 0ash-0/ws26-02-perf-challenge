@@ -83,13 +83,17 @@ ssh asc-lab
 | `slurm-cn01` | 12 vCPU、24 GB RAM、2× Tesla V100-PCIE-32GB | 計算節點，用於互動式與批次 GPU 作業 |
 | `slurm-cn02` | 12 vCPU、24 GB RAM、2× Tesla V100-SXM2-32GB | 計算節點，用於互動式與批次 GPU 作業 |
 
-- **共享儲存：** `/home/ascXX`、`/shared` 與 `/scratch`（3.6 TB ZFS mirror）在三台節點之間共享。在 `slurm-head` 修改的檔案會立即同步出現在 `slurm-cn01` 與 `slurm-cn02`。每台節點的 `/tmp` 各自獨立，輸出請放在 `/home/ascXX` 或 `/scratch`。
+- **共享儲存（大型檔案請優先使用 `$SCRATCH`）：** `/home/ascXX`、`/shared` 與 `/scratch`（3.6 TB ZFS mirror）在三台節點之間共享；在 `slurm-head` 修改的檔案會立即同步出現在 `slurm-cn01` 與 `slurm-cn02`。
+  - **`/home/ascXX`** 與 `/shared` 及全體學生共用較小的磁碟空間，請只放輕量的程式碼、腳本與 Git 倉庫。
+  - **`$SCRATCH`（`/scratch/ascXX`）** 是系統自動建立的個人私人目錄（`0700`，`/scratch` 本身為 root 管理 `0755`），位於 3.6 TB ZFS mirror。大型資料集、checkpoint、自建虛擬環境（`venv`）、大型編譯產物、Nsight profiling 報告（`.nsys-rep`、`.ncu-rep`）與大型作業輸出請一律放在 `$SCRATCH`。
+  - 登入 shell 會自動匯出 `$SCRATCH`，並將常見快取（`uv`、`pip`、PyTorch、Triton、Numba、Hugging Face、CUDA）重導至 `$SCRATCH/.cache`，避免 `/home` 被默默塞滿。隨時可用 `du -sh ~ "$SCRATCH"` 檢查用量。
+  - 每台節點的 `/tmp` 各自獨立，需要跨節點保留的檔案請放在 `/home/ascXX` 或 `$SCRATCH`。
 - **GPU 功耗與量測：** 兩款 V100 皆設有 150 W 功耗上限。PCIe 與 SXM2 記憶體頻寬不同，比較效能時請固定在同一款 GPU 型號（`v100_pcie:1` 或 `v100_sxm2:1`）。
 - **規範：**
   1. 嚴禁在 `slurm-head` 執行 `eval.py`、基準測試或大型編譯，一律透過 `srun` 或 `sbatch` 送往計算節點。
   2. Slurm 單次作業時間上限最長為 **48 小時**，但一般測試請只申請 **15 分鐘（`--time=00:15:00`）**，方便排程快速分配並讓大家共用 GPU。
   3. 互動式 `srun` 測試結束後，請立即輸入 `exit` 歸還 GPU。
-  4. 切勿在家目錄下載大型資料集或模型權重，也不可查看他人目錄。
+  4. 保持 `/home` 精簡：大型資料集、模型權重、虛擬環境（`venv`）、profiling 報告與大量輸出請放在 `$SCRATCH`（`/scratch/ascXX`），也不可查看他人目錄。
 
 ## 4. 複製起始檔案（僅需一次）與編輯方式
 
@@ -216,3 +220,4 @@ git branch --show-current
 - **`rsync` 無法連線：** 在同一個終端執行 `ssh asc-lab`。若連線失敗，請檢查第 2 節的 SSH 別名。若自己的電腦沒有 `rsync`，可採用 README 的 `slurm-head` 做法。
 - **作業在 `squeue` 一直顯示 `PD`（排隊中）：** 可能是 GPU 正被佔用，或申請的時間／記憶體過大。一般測試請維持 `--time=00:15:00` 與 `--mem=8G`，並提醒同學用完互動終端後記得 `exit`。
 - **出現 `ModuleNotFoundError` 或 `nvcc: command not found`：** 請在 `srun` 互動終端先執行 `module load ...`，或於 `sbatch run_slurm.sh` 前將模組寫入 `modules.txt`。
+- **`/home` 空間不足或出現 `No space left on device`：** 用 `du -sh ~/* ~/.[!.]* 2>/dev/null | sort -h` 檢查占用空間的目錄，將大型檔案、虛擬環境或 `.nsys-rep`／`.ncu-rep` 報告移至 `$SCRATCH`（`/scratch/$USER`），並清理過期輸出。
