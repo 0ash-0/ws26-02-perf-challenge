@@ -152,6 +152,20 @@ python3 eval.py --verify-hack example_hack.npz --solution solution.py
 
 ## 繳交方式（Pull Request）
 
+你的 PR 只能新增 `submissions/<github-handle>/` 這個單層資料夾，不可修改倉庫根目錄的任何檔案：
+
+```text
+ws26-02-perf-challenge/            # PR 中不可改動根目錄檔案
+├── eval.py, legacy_sim.py, ...
+└── submissions/
+    └── <github-handle>/           # 須與 GitHub 帳號大小寫一致；不可建子資料夾
+        ├── README.md              # 必填：簡述優化方法與公開測試結果
+        ├── modules.txt            # 必填：每行一個模組
+        ├── solution.py            # 必填：定義 solve(...)
+        ├── build.sh               # 選填：編譯原生程式碼的腳本
+        └── kernel.cu              # 選填：C/C++/CUDA/Fortran 等原始碼
+```
+
 **1. [Fork 比賽倉庫](https://github.com/hkust-asc/ws26-02-perf-challenge/fork)，再 clone 自己的 fork。** 從 `/shared` 複製的起始目錄沒有 Git 歷史。繼續在原目錄測試，另開一份 clone 專門提交 PR。
 
 在自己的電腦或 `slurm-head` 開啟 Bash。如果平時已能在自己的電腦 push 到 GitHub，建議沿用。將 `YourGitHubLogin` 換成你的 GitHub 帳號，大小寫須完全相同。以下設定只需做一次。

@@ -156,6 +156,20 @@ Exit codes: `0` means the counterexample broke the target, `1` means the target 
 
 ## Submit a pull request
 
+Your PR must add **only** one flat folder under `submissions/<github-handle>/` and leave the root files untouched:
+
+```text
+ws26-02-perf-challenge/            # Leave root files unchanged in your PR
+├── eval.py, legacy_sim.py, ...
+└── submissions/
+    └── <github-handle>/           # Match your GitHub username case; no subfolders
+        ├── README.md              # Required: brief summary and public results
+        ├── modules.txt            # Required: one module per line
+        ├── solution.py            # Required: defines solve(...)
+        ├── build.sh               # Optional: native build commands
+        └── kernel.cu              # Optional: C/C++/CUDA/Fortran source files
+```
+
 **1. [Fork this repository](https://github.com/hkust-asc/ws26-02-perf-challenge/fork) and clone your fork.** The starter you copied from `/shared` has no Git history. Keep testing there and use a separate clone for your PR.
 
 Use Bash on your laptop or `slurm-head`. If you already push to GitHub from your laptop, use it here too. Replace `YourGitHubLogin` with your exact GitHub username, including capitalization. Run this setup once.
