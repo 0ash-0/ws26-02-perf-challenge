@@ -1,4 +1,25 @@
 {
-  "updated": null,
-  "entries": []
+  "updated": "2026-12-21T01:42:31.610958+00:00",
+  "entries": [
+    {
+      "handle": "wuallen57730",
+      "sha": "b1fea24227aa86c56d3630ee51a322e6efae897a",
+      "pr": 4,
+      "ms": 52.428944,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 16.617499,
+        "diffusion": 21.09274,
+        "hotspot": 14.739102
+      },
+      "history": [
+        {
+          "ms": 52.428944,
+          "sha": "b1fea24227aa86c56d3630ee51a322e6efae897a",
+          "at": "2026-12-21T01:42:31.116571+00:00"
+        }
+      ]
+    }
+  ]
 }
