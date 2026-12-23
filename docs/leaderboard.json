@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T14:06:54.484774+00:00",
+  "updated": "2026-12-23T09:45:22.765639+00:00",
   "entries": [
     {
       "handle": "nooobkevin",
@@ -33,21 +33,26 @@
     },
     {
       "handle": "Benson-mk",
-      "sha": "a95fa64ba911d564144e7ec30ba8d79242a4af3f",
+      "sha": "b01d8b962c2b19db1111aa35ac742543672bea53",
       "pr": 10,
-      "ms": 29.139075,
+      "ms": 15.830818,
       "device": "GPU",
       "stack": "CUDA sm_70",
       "regimes": {
-        "attention": 10.446006,
-        "diffusion": 10.682963,
-        "hotspot": 8.016057
+        "attention": 4.209372,
+        "diffusion": 6.761674,
+        "hotspot": 4.814576
       },
       "history": [
         {
           "ms": 29.139075,
           "sha": "a95fa64ba911d564144e7ec30ba8d79242a4af3f",
           "at": "2026-12-22T13:52:19.303414+00:00"
+        },
+        {
+          "ms": 15.830818,
+          "sha": "b01d8b962c2b19db1111aa35ac742543672bea53",
+          "at": "2026-12-23T09:45:21.732952+00:00"
         }
       ]
     },
