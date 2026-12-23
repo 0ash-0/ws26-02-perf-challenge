@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-23T09:45:22.765639+00:00",
+  "updated": "2026-12-23T09:54:28.492169+00:00",
   "entries": [
     {
       "handle": "nooobkevin",
@@ -93,6 +93,26 @@
           "ms": 55.134438,
           "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
           "at": "2026-12-22T09:16:08.430001+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "cuong123-tech",
+      "sha": "2da575ba4583afbc8a505dbc492600a4ea0611b4",
+      "pr": 12,
+      "ms": 516.0336130000001,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 19.929022,
+        "diffusion": 375.930297,
+        "hotspot": 120.307095
+      },
+      "history": [
+        {
+          "ms": 516.0336130000001,
+          "sha": "2da575ba4583afbc8a505dbc492600a4ea0611b4",
+          "at": "2026-12-23T09:54:14.923604+00:00"
         }
       ]
     },
