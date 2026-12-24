@@ -1,4 +1,4 @@
-# 0ash_0 – LegacyFlow
+# 0ash-0 – LegacyFlow
 
 - **Stack:** `python/3.12-sci`
 - **Approach:** Replaced nested Python loops in `legacy_sim.solve` with vectorized NumPy `float64` operations (matrix-multiply attention, `np.add.at` scatter-add, and `np.roll` periodic 5-point stencil for reaction-diffusion).
